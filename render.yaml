@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: baron-tienda
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
+    healthCheckPath: /health
+    envVars:
+      - key: DATA_DIR
+        value: /data
+      - key: ADMIN_PASSWORD
+        sync: false
+    disk:
+      name: baron-data
+      mountPath: /data
+      sizeGB: 2

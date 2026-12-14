@@ -24,11 +24,14 @@
       </div>
 
       <div class="topbar-actions">
-        <button class="btn btn-acid" id="btnQuickUpload" type="button">
+        <button class="btn btn-acid hidden" id="btnQuickUpload" type="button">
           <span>+ Cargar producto</span>
         </button>
-        <button class="btn btn-ghost" id="btnToggleAdmin" type="button">
+        <button class="btn btn-ghost hidden" id="btnToggleAdmin" type="button">
           <span id="adminToggleLabel">Panel Tienda</span>
+        </button>
+        <button class="btn btn-ghost hidden" id="btnAdminLogout" type="button" title="Cerrar sesión de administrador">
+          <span>Salir</span>
         </button>
         <button class="btn btn-icon" id="btnCart" type="button" aria-label="Ver pedido">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -61,7 +64,7 @@
           <div class="hero-cta-row">
             <button class="btn btn-acid btn-lg" type="button" id="btnExplore">Ver catálogo</button>
             <button class="btn btn-outline btn-lg" type="button" id="btnHeroPromos">Ver promos</button>
-            <button class="btn btn-ghost btn-lg" type="button" id="btnHeroUpload">+ Cargar producto</button>
+            <button class="btn btn-ghost btn-lg hidden" type="button" id="btnHeroUpload">+ Cargar producto</button>
           </div>
           <div class="hero-stats" id="heroStats"></div>
         </div>
@@ -224,6 +227,25 @@
               <button class="btn btn-acid" type="submit">Guardar configuración</button>
             </div>
           </form>
+
+          <form id="passwordForm" class="settings-card" style="margin-top:20px;">
+            <span class="section-kicker">SEGURIDAD</span>
+            <h3 style="margin:4px 0 10px;">Contraseña de administrador</h3>
+            <p class="muted-text" id="passwordEnvHint" style="margin-bottom:14px;">Solo quien tenga esta contraseña puede cargar, editar o eliminar productos.</p>
+            <div class="form-grid" id="passwordFields">
+              <label class="field">
+                <span>Contraseña actual</span>
+                <input type="password" id="curAdminPw" autocomplete="current-password" required />
+              </label>
+              <label class="field">
+                <span>Nueva contraseña (mín. 4 caracteres)</span>
+                <input type="password" id="newAdminPw" minlength="4" autocomplete="new-password" required />
+              </label>
+            </div>
+            <div class="form-actions" id="passwordActions">
+              <button class="btn btn-outline" type="submit">Cambiar contraseña</button>
+            </div>
+          </form>
         </div>
       </div>
     </section>
@@ -236,8 +258,41 @@
         <p class="muted-text" id="footerTagline">TU ESTILO, A OTRA ALTURA.</p>
       </div>
       <div class="footer-info" id="footerInfo"></div>
+      <div>
+        <button class="btn btn-ghost btn-xs" id="btnFooterAdmin" type="button" style="opacity:0.65;">Acceso dueño</button>
+      </div>
     </div>
   </footer>
+
+  <!-- MODAL ACCESO ADMIN -->
+  <div class="modal-backdrop hidden" id="authModal">
+    <div class="modal-card" style="max-width:440px;width:100%;">
+      <div class="modal-head">
+        <div>
+          <span class="section-kicker">SOLO ADMINISTRADOR</span>
+          <h3 id="authModalTitle">Ingresar al panel BARON</h3>
+        </div>
+        <button class="btn-close" type="button" id="closeAuthModal" aria-label="Cerrar">&times;</button>
+      </div>
+      <form id="authForm" class="product-form">
+        <p class="muted-text" id="authModalDesc" style="margin-bottom:14px;">Ingresá tu contraseña para cargar, editar o eliminar productos.</p>
+        <div class="form-grid" style="grid-template-columns:1fr;">
+          <label class="field">
+            <span id="authPwLabel">Contraseña</span>
+            <input type="password" id="authPassword" minlength="4" autocomplete="current-password" required />
+          </label>
+          <label class="field hidden" id="authConfirmWrap">
+            <span>Repetir contraseña</span>
+            <input type="password" id="authPasswordConfirm" minlength="4" autocomplete="new-password" />
+          </label>
+        </div>
+        <div class="form-actions" style="margin-top:16px;">
+          <button type="button" class="btn btn-ghost" id="btnCancelAuth">Cancelar</button>
+          <button type="submit" class="btn btn-acid" id="btnSubmitAuth">Entrar</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
   <!-- MODAL CARGAR / EDITAR PRODUCTO -->
   <div class="modal-backdrop hidden" id="productModal">

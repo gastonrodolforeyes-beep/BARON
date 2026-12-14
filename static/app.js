@@ -5,6 +5,7 @@ const state = {
   activeCategory: 'all',
   search: '',
   sort: 'featured',
+  auth: { authenticated: false, needs_setup: false, env_managed: false },
   adminMode: false,
   adminCategory: 'all',
   adminSearch: '',
@@ -47,8 +48,13 @@ async function bootstrap() {
   state.categories = data.categories || [];
   state.products = data.products || [];
   state.settings = data.settings || state.settings;
+  state.auth = data.auth || state.auth;
   populateCategorySelects();
   renderAll();
+  if (window.location.pathname === '/admin') {
+    if (state.auth.authenticated) toggleAdminMode(true);
+    else openAuthModal();
+  }
 }
 
 function populateCategorySelects() {
@@ -82,7 +88,7 @@ function renderSettings() {
   if (s.instagram) parts.push(`<span>📸 ${esc(s.instagram)}</span>`);
   if (s.whatsapp) parts.push(`<span>💬 WhatsApp: ${esc(s.whatsapp)}</span>`);
   if (!parts.length) {
-    parts.push('<span>Configurá WhatsApp, Instagram y dirección desde <strong>Panel Tienda → Datos del negocio</strong>.</span>');
+    parts.push('<span>Catálogo online · Consultá disponibilidad por rubro</span>');
   }
   $('footerInfo').innerHTML = parts.join('');
 
@@ -92,6 +98,26 @@ function renderSettings() {
   $('setInstagram').value = s.instagram || '';
   $('setAddress').value = s.address || '';
   $('setHours').value = s.hours || '';
+}
+
+function renderAuthUI() {
+  const isAdmin = Boolean(state.auth.authenticated);
+  $('btnQuickUpload').classList.toggle('hidden', !isAdmin);
+  $('btnToggleAdmin').classList.toggle('hidden', !isAdmin);
+  $('btnAdminLogout').classList.toggle('hidden', !isAdmin);
+  $('btnHeroUpload').classList.toggle('hidden', !isAdmin);
+  $('btnFooterAdmin').textContent = isAdmin ? 'Panel Tienda' : 'Acceso dueño';
+
+  if (!isAdmin && state.adminMode) {
+    toggleAdminMode(false);
+  }
+
+  const envManaged = Boolean(state.auth.env_managed);
+  $('passwordFields').classList.toggle('hidden', envManaged);
+  $('passwordActions').classList.toggle('hidden', envManaged);
+  $('passwordEnvHint').textContent = envManaged
+    ? 'La contraseña se administra desde la variable ADMIN_PASSWORD del servidor (Render / Railway).'
+    : 'Solo quien tenga esta contraseña puede cargar, editar o eliminar productos.';
 }
 
 function renderCategoryStrip() {
@@ -188,9 +214,9 @@ function renderCatalog() {
     const label = state.activeCategory !== 'all' ? catName(state.activeCategory) : 'la tienda';
     $('emptyState').innerHTML = `
       <h3>Todavía no hay productos cargados en ${esc(label)}</h3>
-      <p>${state.search ? 'Probá limpiar el buscador o cargá un producto nuevo.' : 'Subí la primera foto y armá este rubro en segundos.'}</p>
+      <p>${state.search ? 'Probá limpiar el buscador o explorar otro rubro.' : 'Muy pronto vamos a sumar novedades en este rubro.'}</p>
       <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
-        <button class="btn btn-acid" type="button" data-upload-cat="${esc(targetCat)}">+ Cargar producto en ${esc(catName(targetCat))}</button>
+        ${state.auth.authenticated ? `<button class="btn btn-acid" type="button" data-upload-cat="${esc(targetCat)}">+ Cargar producto en ${esc(catName(targetCat))}</button>` : ''}
         ${state.activeCategory !== 'all' || state.search ? '<button class="btn btn-ghost" type="button" id="btnEmptyReset">Ver todo el catálogo</button>' : ''}
       </div>
     `;
@@ -319,6 +345,7 @@ function renderCart() {
 
 function renderAll() {
   renderSettings();
+  renderAuthUI();
   renderCategoryStrip();
   renderHero();
   renderRubrosGrid();
@@ -338,12 +365,32 @@ function setCategory(slug, scrollToCatalog = false) {
 }
 
 function toggleAdminMode(force) {
+  if (!state.auth.authenticated && force !== false) {
+    openAuthModal();
+    return;
+  }
   state.adminMode = typeof force === 'boolean' ? force : !state.adminMode;
   $('storeView').classList.toggle('hidden', state.adminMode);
   $('adminView').classList.toggle('hidden', !state.adminMode);
   $('btnToggleAdmin').classList.toggle('active', state.adminMode);
   $('adminToggleLabel').textContent = state.adminMode ? 'Ver Tienda' : 'Panel Tienda';
   if (state.adminMode) renderAdminTable();
+}
+
+function openAuthModal() {
+  const setup = Boolean(state.auth.needs_setup);
+  $('authModalTitle').textContent = setup ? 'Crear contraseña de administrador' : 'Ingresar al panel BARON';
+  $('authModalDesc').textContent = setup
+    ? 'Es la primera vez que abrís el panel. Creá una contraseña privada para que solo vos puedas editar la tienda.'
+    : 'Ingresá tu contraseña para cargar, editar o eliminar productos.';
+  $('authPwLabel').textContent = setup ? 'Elegí una contraseña (mín. 4 caracteres)' : 'Contraseña';
+  $('authConfirmWrap').classList.toggle('hidden', !setup);
+  $('authPasswordConfirm').required = setup;
+  $('btnSubmitAuth').textContent = setup ? 'Guardar y entrar' : 'Entrar';
+  $('authPassword').value = '';
+  $('authPasswordConfirm').value = '';
+  $('authModal').classList.remove('hidden');
+  setTimeout(() => $('authPassword').focus(), 40);
 }
 
 function syncSizeChipsFromInput() {
@@ -433,7 +480,7 @@ function openDetailModal(pid) {
         <button class="btn btn-acid" type="button" id="btnDetailAdd" ${p.stock_status === 'sin_stock' ? 'disabled' : ''}>
           ${p.stock_status === 'sin_stock' ? 'Sin stock' : '+ Agregar a mi pedido'}
         </button>
-        <button class="btn btn-ghost" type="button" id="btnDetailEdit">Editar producto</button>
+        ${state.auth.authenticated ? '<button class="btn btn-ghost" type="button" id="btnDetailEdit">Editar producto</button>' : ''}
       </div>
     </div>
   `;
@@ -452,10 +499,13 @@ function openDetailModal(pid) {
     addToCart(p.id, chosenSize);
     $('detailModal').classList.add('hidden');
   });
-  $('btnDetailEdit').addEventListener('click', () => {
-    $('detailModal').classList.add('hidden');
-    openProductModal(p);
-  });
+  const editBtn = $('btnDetailEdit');
+  if (editBtn) {
+    editBtn.addEventListener('click', () => {
+      $('detailModal').classList.add('hidden');
+      openProductModal(p);
+    });
+  }
 }
 
 function addToCart(pid, size = '') {
@@ -574,6 +624,64 @@ $('btnQuickUpload').addEventListener('click', () => openProductModal());
 $('btnAdminNew').addEventListener('click', () => openProductModal());
 $('btnToggleAdmin').addEventListener('click', () => toggleAdminMode());
 $('btnBackToStore').addEventListener('click', () => toggleAdminMode(false));
+$('btnFooterAdmin').addEventListener('click', () => {
+  if (state.auth.authenticated) toggleAdminMode(true);
+  else openAuthModal();
+});
+$('btnAdminLogout').addEventListener('click', async () => {
+  await fetch('/api/auth/logout', { method: 'POST' });
+  state.auth.authenticated = false;
+  toggleAdminMode(false);
+  renderAll();
+  if (window.location.pathname === '/admin') history.replaceState(null, '', '/');
+  toast('Sesión cerrada');
+});
+$('closeAuthModal').addEventListener('click', () => $('authModal').classList.add('hidden'));
+$('btnCancelAuth').addEventListener('click', () => $('authModal').classList.add('hidden'));
+$('authForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const pw = $('authPassword').value;
+  if (state.auth.needs_setup && pw !== $('authPasswordConfirm').value) {
+    toast('Las contraseñas no coinciden.');
+    return;
+  }
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: pw }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    toast(data.error || 'No se pudo iniciar sesión.');
+    return;
+  }
+  state.auth.authenticated = true;
+  state.auth.needs_setup = false;
+  $('authModal').classList.add('hidden');
+  renderAuthUI();
+  toggleAdminMode(true);
+  toast('Bienvenido al panel BARON');
+});
+
+$('passwordForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const res = await fetch('/api/auth/change-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      current_password: $('curAdminPw').value,
+      new_password: $('newAdminPw').value,
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    toast(data.error || 'No se pudo cambiar la contraseña.');
+    return;
+  }
+  $('curAdminPw').value = '';
+  $('newAdminPw').value = '';
+  toast('Contraseña actualizada');
+});
 
 $('btnCart').addEventListener('click', () => $('cartDrawer').classList.remove('hidden'));
 $('closeCartDrawer').addEventListener('click', () => $('cartDrawer').classList.add('hidden'));

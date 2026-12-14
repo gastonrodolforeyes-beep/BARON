@@ -1,19 +1,24 @@
 from pathlib import Path
 from datetime import datetime, timezone
-import io, json, sqlite3, uuid
+import hashlib, hmac, io, json, os, secrets, sqlite3, time, uuid
 from aiohttp import web
 from PIL import Image, ImageOps
 
 BASE = Path(__file__).resolve().parent
+DATA_DIR = Path(os.environ.get('DATA_DIR', str(BASE))).resolve()
 STATIC = BASE / 'static'
 MEDIA = BASE / 'media'
-UPLOADS = MEDIA / 'uploads'
+UPLOADS = DATA_DIR / 'uploads' if DATA_DIR != BASE else MEDIA / 'uploads'
 SEED = MEDIA / 'seed'
-DB_PATH = BASE / 'baron.db'
+DB_PATH = DATA_DIR / 'baron.db'
 FONTS_DIR = BASE / 'fonts'
 VIDEOS_DIR = BASE / 'videos'
 
+DATA_DIR.mkdir(parents=True, exist_ok=True)
 UPLOADS.mkdir(parents=True, exist_ok=True)
+
+COOKIE_NAME = 'baron_admin'
+COOKIE_TTL = 14 * 24 * 3600
 
 CATEGORIES = [
     {'slug': 'remeras', 'name': 'Remeras', 'short': 'Remeras'},
@@ -27,6 +32,7 @@ CATEGORIES = [
     {'slug': 'promos', 'name': 'Promos', 'short': 'Promos'},
 ]
 VALID_CATS = {c['slug'] for c in CATEGORIES}
+PUBLIC_SETTINGS_COLS = ('store_name', 'tagline', 'whatsapp', 'instagram', 'address', 'hours')
 
 
 def db_conn():
@@ -63,15 +69,28 @@ def init_db():
             whatsapp TEXT DEFAULT '',
             instagram TEXT DEFAULT '',
             address TEXT DEFAULT '',
-            hours TEXT DEFAULT ''
+            hours TEXT DEFAULT '',
+            admin_password_hash TEXT DEFAULT '',
+            session_secret TEXT DEFAULT ''
         )
     ''')
+    # Migrate existing baron.db if columns are missing
+    cols = {r[1] for r in cur.execute('PRAGMA table_info(store_settings)').fetchall()}
+    if 'admin_password_hash' not in cols:
+        cur.execute("ALTER TABLE store_settings ADD COLUMN admin_password_hash TEXT DEFAULT ''")
+    if 'session_secret' not in cols:
+        cur.execute("ALTER TABLE store_settings ADD COLUMN session_secret TEXT DEFAULT ''")
+
     cur.execute('SELECT COUNT(*) FROM store_settings')
     if cur.fetchone()[0] == 0:
         cur.execute(
-            'INSERT INTO store_settings (id, store_name, tagline, whatsapp, instagram, address, hours) VALUES (1, ?, ?, ?, ?, ?, ?)',
-            ('BARON', 'TU ESTILO, A OTRA ALTURA.', '', '', '', '')
+            'INSERT INTO store_settings (id, store_name, tagline, whatsapp, instagram, address, hours, admin_password_hash, session_secret) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)',
+            ('BARON', 'TU ESTILO, A OTRA ALTURA.', '', '', '', '', '', secrets.token_hex(32))
         )
+    else:
+        sec_row = cur.execute('SELECT session_secret FROM store_settings WHERE id = 1').fetchone()
+        if not sec_row or not sec_row[0]:
+            cur.execute('UPDATE store_settings SET session_secret = ? WHERE id = 1', (secrets.token_hex(32),))
 
     cur.execute('SELECT COUNT(*) FROM products')
     if cur.fetchone()[0] == 0:
@@ -131,11 +150,88 @@ def row_to_dict(row):
     return dict(row)
 
 
+def public_settings(row):
+    d = dict(row)
+    return {k: d.get(k, '') for k in PUBLIC_SETTINGS_COLS}
+
+
+# --- Auth helpers ---
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt.encode('utf-8'), 200_000).hex()
+    return f'{salt}${dk}'
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        salt, dk = stored.split('$', 1)
+    except ValueError:
+        return False
+    check = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt.encode('utf-8'), 200_000).hex()
+    return hmac.compare_digest(check, dk)
+
+
+def get_auth_context():
+    env_pw = os.environ.get('ADMIN_PASSWORD', '').strip()
+    conn = db_conn()
+    row = conn.execute('SELECT admin_password_hash, session_secret FROM store_settings WHERE id = 1').fetchone()
+    conn.close()
+    stored_hash = (row['admin_password_hash'] or '') if row else ''
+    db_secret = (row['session_secret'] or '') if row else ''
+    secret = os.environ.get('SESSION_SECRET', '').strip() or db_secret or 'baron-fallback-secret'
+    env_managed = bool(env_pw)
+    needs_setup = (not env_managed) and (not stored_hash)
+    fp_source = env_pw if env_managed else stored_hash
+    fp = hashlib.sha256(fp_source.encode('utf-8')).hexdigest()[:12] if fp_source else 'none'
+    return {
+        'env_pw': env_pw,
+        'stored_hash': stored_hash,
+        'secret': secret,
+        'env_managed': env_managed,
+        'needs_setup': needs_setup,
+        'fp': fp,
+    }
+
+
+def make_session_token(ctx) -> str:
+    exp = int(time.time()) + COOKIE_TTL
+    msg = f'{exp}.{ctx["fp"]}'.encode('utf-8')
+    sig = hmac.new(ctx['secret'].encode('utf-8'), msg, hashlib.sha256).hexdigest()
+    return f'{exp}.{sig}'
+
+
+def is_admin(request) -> bool:
+    token = request.cookies.get(COOKIE_NAME, '')
+    if not token or '.' not in token:
+        return False
+    ctx = get_auth_context()
+    if ctx['needs_setup']:
+        return False
+    try:
+        exp_str, sig = token.split('.', 1)
+        exp = int(exp_str)
+    except ValueError:
+        return False
+    if exp < int(time.time()):
+        return False
+    msg = f'{exp}.{ctx["fp"]}'.encode('utf-8')
+    expected = hmac.new(ctx['secret'].encode('utf-8'), msg, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(sig, expected)
+
+
+def auth_status_dict(request):
+    ctx = get_auth_context()
+    return {
+        'authenticated': is_admin(request),
+        'needs_setup': ctx['needs_setup'],
+        'env_managed': ctx['env_managed'],
+    }
+
+
 def save_uploaded_image(raw_bytes, filename=''):
     im = Image.open(io.BytesIO(raw_bytes))
     im = ImageOps.exif_transpose(im)
     if im.mode in ('RGBA', 'LA', 'P'):
-        # Keep transparency as PNG if image actually has non-opaque alpha
         rgba = im.convert('RGBA')
         alpha_min = rgba.getchannel('A').getextrema()[0]
         if alpha_min < 250:
@@ -165,12 +261,88 @@ def parse_opt_int(val):
         return None
 
 
+# --- Auth endpoints ---
+async def api_auth_status(request):
+    return web.json_response(auth_status_dict(request))
+
+
+async def api_auth_login(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({'error': 'Solicitud inválida.'}, status=400)
+    password = str(data.get('password', '')).strip()
+    ctx = get_auth_context()
+
+    if ctx['needs_setup']:
+        if len(password) < 4:
+            return web.json_response({'error': 'Elegí una contraseña de al menos 4 caracteres.'}, status=400)
+        new_hash = hash_password(password)
+        conn = db_conn()
+        conn.execute('UPDATE store_settings SET admin_password_hash = ? WHERE id = 1', (new_hash,))
+        conn.commit()
+        conn.close()
+        ctx = get_auth_context()
+    else:
+        if ctx['env_managed']:
+            ok = hmac.compare_digest(password, ctx['env_pw'])
+        else:
+            ok = verify_password(password, ctx['stored_hash'])
+        if not ok:
+            return web.json_response({'error': 'Contraseña incorrecta.'}, status=401)
+
+    token = make_session_token(ctx)
+    resp = web.json_response({'ok': True, 'authenticated': True, 'needs_setup': False, 'env_managed': ctx['env_managed']})
+    resp.set_cookie(COOKIE_NAME, token, max_age=COOKIE_TTL, httponly=True, samesite='Lax', path='/')
+    return resp
+
+
+async def api_auth_logout(request):
+    resp = web.json_response({'ok': True, 'authenticated': False})
+    resp.del_cookie(COOKIE_NAME, path='/')
+    return resp
+
+
+async def api_auth_change_password(request):
+    if not is_admin(request):
+        return web.json_response({'error': 'Acceso solo para administrador.'}, status=401)
+    ctx = get_auth_context()
+    if ctx['env_managed']:
+        return web.json_response({'error': 'La contraseña se controla desde la variable ADMIN_PASSWORD del servidor.'}, status=400)
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({'error': 'Solicitud inválida.'}, status=400)
+    current_pw = str(data.get('current_password', '')).strip()
+    new_pw = str(data.get('new_password', '')).strip()
+    if not verify_password(current_pw, ctx['stored_hash']):
+        return web.json_response({'error': 'La contraseña actual no coincide.'}, status=401)
+    if len(new_pw) < 4:
+        return web.json_response({'error': 'La nueva contraseña debe tener al menos 4 caracteres.'}, status=400)
+    new_hash = hash_password(new_pw)
+    conn = db_conn()
+    conn.execute('UPDATE store_settings SET admin_password_hash = ? WHERE id = 1', (new_hash,))
+    conn.commit()
+    conn.close()
+    new_ctx = get_auth_context()
+    token = make_session_token(new_ctx)
+    resp = web.json_response({'ok': True})
+    resp.set_cookie(COOKIE_NAME, token, max_age=COOKIE_TTL, httponly=True, samesite='Lax', path='/')
+    return resp
+
+
+# --- Store endpoints ---
 async def api_bootstrap(request):
     conn = db_conn()
     products = [row_to_dict(r) for r in conn.execute('SELECT * FROM products ORDER BY featured DESC, id DESC').fetchall()]
-    settings = row_to_dict(conn.execute('SELECT * FROM store_settings WHERE id = 1').fetchone())
+    settings = public_settings(conn.execute('SELECT * FROM store_settings WHERE id = 1').fetchone())
     conn.close()
-    return web.json_response({'categories': CATEGORIES, 'products': products, 'settings': settings})
+    return web.json_response({
+        'categories': CATEGORIES,
+        'products': products,
+        'settings': settings,
+        'auth': auth_status_dict(request),
+    })
 
 
 async def api_list_products(request):
@@ -208,6 +380,8 @@ async def parse_product_payload(request):
 
 
 async def api_create_product(request):
+    if not is_admin(request):
+        return web.json_response({'error': 'Acceso solo para administrador.'}, status=401)
     try:
         fields, image_bytes, image_name = await parse_product_payload(request)
     except Exception as e:
@@ -257,6 +431,8 @@ async def api_create_product(request):
 
 
 async def api_update_product(request):
+    if not is_admin(request):
+        return web.json_response({'error': 'Acceso solo para administrador.'}, status=401)
     pid = int(request.match_info['id'])
     conn = db_conn()
     existing = conn.execute('SELECT * FROM products WHERE id = ?', (pid,)).fetchone()
@@ -312,6 +488,8 @@ async def api_update_product(request):
 
 
 async def api_delete_product(request):
+    if not is_admin(request):
+        return web.json_response({'error': 'Acceso solo para administrador.'}, status=401)
     pid = int(request.match_info['id'])
     conn = db_conn()
     existing = conn.execute('SELECT * FROM products WHERE id = ?', (pid,)).fetchone()
@@ -332,6 +510,8 @@ async def api_delete_product(request):
 
 
 async def api_update_settings(request):
+    if not is_admin(request):
+        return web.json_response({'error': 'Acceso solo para administrador.'}, status=401)
     data = await request.json()
     store_name = str(data.get('store_name', 'BARON')).strip()[:40] or 'BARON'
     tagline = str(data.get('tagline', 'TU ESTILO, A OTRA ALTURA.')).strip()[:100] or 'TU ESTILO, A OTRA ALTURA.'
@@ -345,13 +525,17 @@ async def api_update_settings(request):
         (store_name, tagline, whatsapp, instagram, address, hours)
     )
     conn.commit()
-    settings = row_to_dict(conn.execute('SELECT * FROM store_settings WHERE id = 1').fetchone())
+    settings = public_settings(conn.execute('SELECT * FROM store_settings WHERE id = 1').fetchone())
     conn.close()
     return web.json_response({'settings': settings})
 
 
 async def index(request):
     return web.FileResponse(STATIC / 'index.html')
+
+
+async def health(request):
+    return web.json_response({'status': 'ok'})
 
 
 async def serve_video(request):
@@ -367,7 +551,6 @@ async def serve_video(request):
 @web.middleware
 async def preview_headers(request, handler):
     resp = await handler(request)
-    # Allow iframe embedding and disable aggressive caching on API responses
     if request.path.startswith('/api/'):
         resp.headers['Cache-Control'] = 'no-store'
     return resp
@@ -377,6 +560,12 @@ def create_app():
     init_db()
     app = web.Application(client_max_size=25 * 1024 * 1024, middlewares=[preview_headers])
     app.router.add_get('/', index)
+    app.router.add_get('/admin', index)
+    app.router.add_get('/health', health)
+    app.router.add_get('/api/auth/status', api_auth_status)
+    app.router.add_post('/api/auth/login', api_auth_login)
+    app.router.add_post('/api/auth/logout', api_auth_logout)
+    app.router.add_post('/api/auth/change-password', api_auth_change_password)
     app.router.add_get('/api/bootstrap', api_bootstrap)
     app.router.add_get('/api/products', api_list_products)
     app.router.add_post('/api/products', api_create_product)
@@ -385,6 +574,7 @@ def create_app():
     app.router.add_put('/api/settings', api_update_settings)
     app.router.add_get('/videos/{name}', serve_video)
     app.router.add_static('/static/', STATIC, show_index=False)
+    app.router.add_static('/media/uploads/', UPLOADS, show_index=False)
     app.router.add_static('/media/', MEDIA, show_index=False)
     if FONTS_DIR.exists():
         app.router.add_static('/fonts/', FONTS_DIR, show_index=False)
@@ -392,4 +582,5 @@ def create_app():
 
 
 if __name__ == '__main__':
-    web.run_app(create_app(), host='0.0.0.0', port=8080, print=lambda s: print(s, flush=True))
+    port = int(os.environ.get('PORT', '8080'))
+    web.run_app(create_app(), host='0.0.0.0', port=port, print=lambda s: print(s, flush=True))
