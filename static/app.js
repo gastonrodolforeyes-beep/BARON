@@ -241,7 +241,9 @@ function renderCatalog() {
           <span class="product-cat">${esc(catName(p.category))}</span>
           <h3 class="product-title" data-detail="${p.id}">${esc(p.name)}</h3>
           <div class="product-price-row">
-            ${priceStr ? `<span class="price-now">${esc(priceStr)}</span>` : `<span class="price-consult">Consultar precio</span>`}
+            ${priceStr
+              ? `<span class="price-now">${esc(priceStr)}</span>`
+              : `<button class="price-consult-btn" type="button" data-consult-price="${p.id}">💬 Consultar precio</button>`}
             ${oldStr ? `<span class="price-old">${esc(oldStr)}</span>` : ''}
           </div>
           ${p.sizes ? `<div class="product-sizes">Talles: ${esc(p.sizes)}</div>` : ''}
@@ -463,7 +465,9 @@ function openDetailModal(pid) {
       </div>
       <h2>${esc(p.name)}</h2>
       <div class="product-price-row">
-        ${pr ? `<span class="price-now">${esc(pr)}</span>` : `<span class="price-consult">Consultar precio</span>`}
+        ${pr
+          ? `<span class="price-now">${esc(pr)}</span>`
+          : `<button class="price-consult-btn" type="button" data-consult-price="${p.id}">💬 Consultar precio</button>`}
         ${old ? `<span class="price-old">${esc(old)}</span>` : ''}
       </div>
       <p class="muted-text">${esc(p.description || 'Consultá disponibilidad en BARON.')}</p>
@@ -506,6 +510,29 @@ function openDetailModal(pid) {
       openProductModal(p);
     });
   }
+}
+
+function consultProductPrice(pid) {
+  const p = state.products.find((x) => x.id === pid);
+  if (!p) return;
+  const store = state.settings.store_name || 'BARON';
+  const msg = `Hola *${store}*! Quiero consultar el precio de: *${p.name}*`;
+  const waDigits = (state.settings.whatsapp || '').replace(/\D/g, '');
+  if (waDigits) {
+    window.open(`https://wa.me/${waDigits}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+    return;
+  }
+  const ig = (state.settings.instagram || '').trim().replace(/^@/, '');
+  if (ig) {
+    if (navigator.clipboard) navigator.clipboard.writeText(msg).catch(() => {});
+    toast(`Mensaje copiado · Consultanos por Instagram @${ig}`);
+    window.open(`https://instagram.com/${encodeURIComponent(ig)}`, '_blank', 'noopener');
+    return;
+  }
+  addToCart(p.id);
+  $('detailModal').classList.add('hidden');
+  $('cartDrawer').classList.remove('hidden');
+  toast(`"${p.name}" agregado a tu consulta`);
 }
 
 function addToCart(pid, size = '') {
@@ -552,6 +579,11 @@ document.addEventListener('click', async (e) => {
   const det = e.target.closest('[data-detail]');
   if (det) {
     openDetailModal(Number(det.dataset.detail));
+    return;
+  }
+  const consult = e.target.closest('[data-consult-price]');
+  if (consult) {
+    consultProductPrice(Number(consult.dataset.consultPrice));
     return;
   }
   const add = e.target.closest('[data-add-cart]');

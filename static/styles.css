@@ -489,6 +489,26 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font-weight: 700;
   color: var(--cyan);
 }
+.price-consult-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--cyan);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+.price-consult-btn:hover {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: var(--cyan);
+  transform: translateY(-1px);
+}
 .price-old {
   font-size: 0.85rem;
   color: var(--muted);
