@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BARON — Indumentaria &amp; Gorras</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="#top" class="brand" id="brandHome">
+        <span class="brand-bar"></span>
+        <span class="brand-name" id="topStoreName">BARON</span>
+        <span class="brand-sub">INDUMENTARIA</span>
+      </a>
+
+      <div class="search-wrap">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="7" />
+          <line x1="16.65" y1="16.65" x2="21" y2="21" />
+        </svg>
+        <input type="search" id="searchInput" placeholder="Buscar remeras, gorras, bermudas, promos..." autocomplete="off" />
+      </div>
+
+      <div class="topbar-actions">
+        <button class="btn btn-acid" id="btnQuickUpload" type="button">
+          <span>+ Cargar producto</span>
+        </button>
+        <button class="btn btn-ghost" id="btnToggleAdmin" type="button">
+          <span id="adminToggleLabel">Panel Tienda</span>
+        </button>
+        <button class="btn btn-icon" id="btnCart" type="button" aria-label="Ver pedido">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M6 7h12l-1 13H7L6 7z" />
+            <path d="M9 7a3 3 0 0 1 6 0" />
+          </svg>
+          <span class="cart-badge" id="cartCount">0</span>
+        </button>
+      </div>
+    </div>
+
+    <nav class="cat-strip">
+      <div class="container cat-strip-inner" id="catStrip"></div>
+    </nav>
+  </header>
+
+  <main id="storeView">
+    <!-- HERO -->
+    <section class="hero" id="top">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="eyebrow">
+            <span class="dot"></span>
+            <span>TIENDA OFICIAL · CATÁLOGO ONLINE</span>
+          </div>
+          <h1 class="hero-title" id="heroTagline">TU ESTILO, A OTRA ALTURA.</h1>
+          <p class="hero-lead">
+            Explorá toda la colección de <strong id="heroBrand">BARON</strong>: remeras, pantalones, bermudas, shorts de baño, camisas, ropa interior, accesorios, gorras y promos activas.
+          </p>
+          <div class="hero-cta-row">
+            <button class="btn btn-acid btn-lg" type="button" id="btnExplore">Ver catálogo</button>
+            <button class="btn btn-outline btn-lg" type="button" id="btnHeroPromos">Ver promos</button>
+            <button class="btn btn-ghost btn-lg" type="button" id="btnHeroUpload">+ Cargar producto</button>
+          </div>
+          <div class="hero-stats" id="heroStats"></div>
+        </div>
+
+        <div class="hero-showcase" id="heroShowcase"></div>
+      </div>
+    </section>
+
+    <!-- RUBROS -->
+    <section class="section" id="rubrosSection">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <span class="section-kicker">9 RUBROS</span>
+            <h2>EXPLORÁ POR RUBRO</h2>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="btnResetFilters" type="button">Ver todos</button>
+        </div>
+        <div class="rubros-grid" id="rubrosGrid"></div>
+      </div>
+    </section>
+
+    <!-- CATALOGO -->
+    <section class="section" id="catalogSection">
+      <div class="container">
+        <div class="section-head catalog-head">
+          <div>
+            <span class="section-kicker" id="catalogKicker">CATÁLOGO COMPLETO</span>
+            <h2 id="catalogTitle">TODOS LOS PRODUCTOS</h2>
+          </div>
+          <div class="catalog-controls">
+            <select id="sortSelect" class="select-input" aria-label="Ordenar productos">
+              <option value="featured">Destacados primero</option>
+              <option value="newest">Más recientes</option>
+              <option value="price_asc">Menor precio</option>
+              <option value="price_desc">Mayor precio</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="products-grid" id="productsGrid"></div>
+        <div class="empty-state hidden" id="emptyState"></div>
+      </div>
+    </section>
+
+    <!-- VIDEOS CAMPAÑA -->
+    <section class="section videos-section" id="videosSection">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <span class="section-kicker">CAMPAÑAS BARON</span>
+            <h2>REELS &amp; LOOKBOOK</h2>
+          </div>
+        </div>
+        <div class="videos-grid">
+          <article class="video-card">
+            <div class="video-frame">
+              <video controls playsinline preload="metadata" poster="/media/seed/01_la_negro_blanco.jpg">
+                <source src="/videos/promo_baron_gorras.mp4" type="video/mp4" />
+              </video>
+            </div>
+            <div class="video-meta">
+              <span class="tag tag-acid">GORRAS</span>
+              <h3>Colección Gorras BARON</h3>
+              <p>12 diseños reales · Tu estilo, a otra altura.</p>
+            </div>
+          </article>
+
+          <article class="video-card">
+            <div class="video-frame">
+              <video controls playsinline preload="metadata" poster="/media/seed/promo_varones.png">
+                <source src="/videos/promo_baron.mp4" type="video/mp4" />
+              </video>
+            </div>
+            <div class="video-meta">
+              <span class="tag tag-acid">PROMO</span>
+              <h3>2 Remeras por $30.000</h3>
+              <p>Combo remeras lisas · Blanco y negro.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- PANEL ADMIN / CARGA -->
+  <main id="adminView" class="hidden">
+    <section class="section">
+      <div class="container">
+        <div class="admin-banner">
+          <div>
+            <span class="section-kicker">GESTIÓN DE TIENDA</span>
+            <h2>PANEL DE CARGA Y CATÁLOGO</h2>
+            <p class="muted-text">Subí nuevos productos en cualquiera de los 9 rubros, editá precios o stock, y configurá los datos de contacto de BARON.</p>
+          </div>
+          <div class="admin-banner-actions">
+            <button class="btn btn-acid" id="btnAdminNew" type="button">+ Nuevo producto</button>
+            <button class="btn btn-outline" id="btnBackToStore" type="button">Volver a la tienda</button>
+          </div>
+        </div>
+
+        <div class="admin-tabs">
+          <button class="tab-btn active" data-tab="inventory" type="button">Productos cargados</button>
+          <button class="tab-btn" data-tab="settings" type="button">Datos del negocio</button>
+        </div>
+
+        <div id="tabInventory">
+          <div class="admin-filter-row">
+            <select id="adminCatFilter" class="select-input">
+              <option value="all">Todos los rubros</option>
+            </select>
+            <input type="search" id="adminSearch" class="text-input" placeholder="Filtrar por nombre o color..." />
+          </div>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>Producto</th>
+                  <th>Rubro</th>
+                  <th>Precio</th>
+                  <th>Stock</th>
+                  <th>Destacado</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="adminTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="tabSettings" class="hidden">
+          <form id="settingsForm" class="settings-card">
+            <div class="form-grid">
+              <label class="field">
+                <span>Nombre de la tienda</span>
+                <input type="text" name="store_name" id="setStoreName" required />
+              </label>
+              <label class="field">
+                <span>Frase promocional principal</span>
+                <input type="text" name="tagline" id="setTagline" required />
+              </label>
+              <label class="field">
+                <span>WhatsApp (con código país, ej: 54911...)</span>
+                <input type="text" name="whatsapp" id="setWhatsapp" placeholder="Opcional — para recibir pedidos" />
+              </label>
+              <label class="field">
+                <span>Instagram</span>
+                <input type="text" name="instagram" id="setInstagram" placeholder="Ej: @baron.indumentaria" />
+              </label>
+              <label class="field">
+                <span>Dirección / Local</span>
+                <input type="text" name="address" id="setAddress" placeholder="Opcional" />
+              </label>
+              <label class="field">
+                <span>Horarios de atención</span>
+                <input type="text" name="hours" id="setHours" placeholder="Ej: Lun a Sáb 10 a 20 hs" />
+              </label>
+            </div>
+            <div class="form-actions">
+              <button class="btn btn-acid" type="submit">Guardar configuración</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div>
+        <div class="brand-name footer-brand" id="footerBrand">BARON</div>
+        <p class="muted-text" id="footerTagline">TU ESTILO, A OTRA ALTURA.</p>
+      </div>
+      <div class="footer-info" id="footerInfo"></div>
+    </div>
+  </footer>
+
+  <!-- MODAL CARGAR / EDITAR PRODUCTO -->
+  <div class="modal-backdrop hidden" id="productModal">
+    <div class="modal-card modal-lg">
+      <div class="modal-head">
+        <div>
+          <span class="section-kicker">CATÁLOGO BARON</span>
+          <h3 id="productModalTitle">Cargar nuevo producto</h3>
+        </div>
+        <button class="btn-close" type="button" id="closeProductModal" aria-label="Cerrar">&times;</button>
+      </div>
+
+      <form id="productForm" class="product-form">
+        <input type="hidden" id="prodId" />
+        <div class="upload-layout">
+          <div class="dropzone" id="dropzone">
+            <input type="file" id="prodImage" accept="image/*" hidden />
+            <img id="imagePreview" class="hidden" alt="Vista previa" />
+            <div class="dropzone-placeholder" id="dropzonePlaceholder">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+              <strong>Subí la foto del producto</strong>
+              <span>Arrastrá una imagen o hacé clic para elegir</span>
+            </div>
+            <button type="button" class="btn btn-ghost btn-xs change-photo hidden" id="btnChangePhoto">Cambiar foto</button>
+          </div>
+
+          <div class="form-grid">
+            <label class="field field-full">
+              <span>Nombre del producto *</span>
+              <input type="text" id="prodName" placeholder="Ej: Remera Oversize Negra / Bermuda Cargo" required />
+            </label>
+
+            <label class="field">
+              <span>Rubro *</span>
+              <select id="prodCategory" required></select>
+            </label>
+
+            <label class="field">
+              <span>Etiqueta destacada</span>
+              <select id="prodBadge">
+                <option value="">Sin etiqueta</option>
+                <option value="NUEVO">NUEVO</option>
+                <option value="PROMO">PROMO</option>
+                <option value="DESTACADO">DESTACADO</option>
+                <option value="2x1">2x1</option>
+                <option value="EDICIÓN LIMITADA">EDICIÓN LIMITADA</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Precio (ARS, opcional)</span>
+              <input type="number" id="prodPrice" min="0" step="100" placeholder="Dejar vacío = Consultar" />
+            </label>
+
+            <label class="field">
+              <span>Precio anterior tachado (opcional)</span>
+              <input type="number" id="prodComparePrice" min="0" step="100" placeholder="Solo para ofertas/promos" />
+            </label>
+
+            <label class="field">
+              <span>Colores</span>
+              <input type="text" id="prodColors" placeholder="Ej: Negro, Beige, Azul" />
+            </label>
+
+            <label class="field">
+              <span>Estado de stock</span>
+              <select id="prodStock">
+                <option value="disponible">Disponible</option>
+                <option value="ultimas_unidades">Últimas unidades</option>
+                <option value="sin_stock">Sin stock</option>
+              </select>
+            </label>
+
+            <div class="field field-full">
+              <span>Talles disponibles</span>
+              <div class="size-chips" id="sizeChips">
+                <button type="button" class="chip" data-size="S">S</button>
+                <button type="button" class="chip" data-size="M">M</button>
+                <button type="button" class="chip" data-size="L">L</button>
+                <button type="button" class="chip" data-size="XL">XL</button>
+                <button type="button" class="chip" data-size="XXL">XXL</button>
+                <button type="button" class="chip" data-size="38">38</button>
+                <button type="button" class="chip" data-size="40">40</button>
+                <button type="button" class="chip" data-size="42">42</button>
+                <button type="button" class="chip" data-size="44">44</button>
+                <button type="button" class="chip" data-size="Único">Único</button>
+              </div>
+              <input type="text" id="prodSizes" placeholder="O escribí talles separados por coma (ej: S, M, L)" />
+            </div>
+
+            <label class="field field-full">
+              <span>Descripción</span>
+              <textarea id="prodDescription" rows="2" placeholder="Detalles de tela, calce o condiciones de la promo..."></textarea>
+            </label>
+
+            <label class="checkbox-field field-full">
+              <input type="checkbox" id="prodFeatured" />
+              <span>Destacar en la portada de BARON</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" id="btnCancelProduct">Cancelar</button>
+          <button type="submit" class="btn btn-acid" id="btnSaveProduct">Guardar producto</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL DETALLE PRODUCTO -->
+  <div class="modal-backdrop hidden" id="detailModal">
+    <div class="modal-card modal-detail">
+      <button class="btn-close detail-close" type="button" id="closeDetailModal" aria-label="Cerrar">&times;</button>
+      <div class="detail-grid" id="detailBody"></div>
+    </div>
+  </div>
+
+  <!-- DRAWER MI PEDIDO -->
+  <div class="drawer-backdrop hidden" id="cartDrawer">
+    <div class="drawer-panel">
+      <div class="modal-head">
+        <div>
+          <span class="section-kicker">TU SELECCIÓN</span>
+          <h3>MI PEDIDO EN BARON</h3>
+        </div>
+        <button class="btn-close" type="button" id="closeCartDrawer" aria-label="Cerrar">&times;</button>
+      </div>
+      <div class="drawer-body" id="cartBody"></div>
+      <div class="drawer-foot" id="cartFoot"></div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

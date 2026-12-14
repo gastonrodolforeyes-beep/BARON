@@ -1,0 +1,17 @@
+BARON — Tienda Web + Panel de Carga de Productos
+===================================================
+
+Cómo abrirla en tu computadora:
+1. Descomprimí toda esta carpeta (por ejemplo en Escritorio/baron_web).
+2. Abrí una terminal / símbolo del sistema dentro de la carpeta.
+3. Instalá las dependencias (una sola vez):
+   pip install -r requirements.txt
+4. Iniciá el servidor:
+   python server.py
+5. Abrí tu navegador en:
+   http://localhost:8080
+
+Qué incluye:
+- Los 9 rubros: Remeras, Pantalones, Bermudas, Short de baño, Camisas, Ropa interior, Accesorios, Gorras y Promos.
+- Panel de carga rápida (+ Cargar producto / Panel Tienda) para subir fotos, precios, talles, colores y configurar WhatsApp, Instagram, dirección y horarios.
+- Base de datos SQLite precargada (baron.db) con las 12 gorras mejoradas, la Promo 2 Remeras ($30.000) y los dos videos promocionales de BARON.
