@@ -551,7 +551,7 @@ async def serve_video(request):
 @web.middleware
 async def preview_headers(request, handler):
     resp = await handler(request)
-    if request.path.startswith('/api/'):
+    if request.path.startswith('/api/') or request.path.startswith('/static/') or request.path in ('/', '/admin'):
         resp.headers['Cache-Control'] = 'no-store'
     return resp
 
