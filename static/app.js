@@ -371,7 +371,7 @@ function renderCart() {
 
 function renderVideos() {
   const isAdmin = Boolean(state.auth.authenticated);
-  const cards = state.videos.map((v) => `
+  const buildCard = (v, showDelete) => `
     <article class="video-card">
       <div class="video-frame">
         <video controls playsinline preload="metadata" ${v.poster_url ? `poster="${esc(v.poster_url)}"` : ''}>
@@ -382,16 +382,20 @@ function renderVideos() {
         <span class="tag tag-acid">${esc(v.badge || 'PROMO')}</span>
         <h3>${esc(v.title)}</h3>
         <p>${esc(v.description || '')}</p>
-        ${isAdmin ? `<button class="btn btn-danger btn-xs" type="button" data-delete-video="${v.id}" style="margin-top:10px;">Eliminar video</button>` : ''}
+        ${showDelete ? `<button class="btn btn-danger btn-xs" type="button" data-delete-video="${v.id}" style="margin-top:10px;">Eliminar video</button>` : ''}
       </div>
     </article>
-  `).join('');
+  `;
 
   if ($('videosGrid')) {
-    $('videosGrid').innerHTML = cards || '<p class="muted-text">Todavía no hay videos cargados.</p>';
+    $('videosGrid').innerHTML = state.videos.length
+      ? state.videos.map((v) => buildCard(v, false)).join('')
+      : '<p class="muted-text">Todavía no hay videos cargados.</p>';
   }
   if ($('adminVideosGrid')) {
-    $('adminVideosGrid').innerHTML = cards || '<p class="muted-text">Subí tu primer video MP4 arriba.</p>';
+    $('adminVideosGrid').innerHTML = state.videos.length
+      ? state.videos.map((v) => buildCard(v, isAdmin)).join('')
+      : '<p class="muted-text">Subí tu primer video MP4 arriba.</p>';
   }
 }
 
