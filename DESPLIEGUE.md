@@ -2,11 +2,17 @@
 
 La carpeta `baron_web` ya está preparada para subirla directo a internet sin cambiar código.
 
-## Opción 1: Render (recomendada, con disco persistente para fotos y base de datos)
-1. Subí la carpeta `baron_web` a un repositorio privado o público en GitHub.
-2. En **Render.com**, elegí **New → Blueprint** y seleccioná tu repositorio (toma automático el archivo `render.yaml`).
-3. El servicio se inicia con `python server.py`, usa el disco `/data` (`DATA_DIR=/data`) para guardar `baron.db` y las fotos nuevas que cargues sin que se pierdan al actualizar.
-4. Para dominio propio (ej. `www.baron.com.ar`): en **Settings → Custom Domains** agregá tu dominio y configurá el registro CNAME/A que te indique Render (incluye certificado HTTPS automático).
+## Opción 1: Render GRATIS con guardado permanente (sin perder datos de un día para otro)
+En el plan **Free** de Render, el servidor se duerme cuando no hay visitas y al despertar reinicia sus archivos locales. Por eso, si no conectás una base externa, al otro día se borran los productos, la contraseña y los datos del negocio.
+
+Para que quede **100% gratis y con guardado permanente para siempre** (productos, fotos nuevas, contraseña y WhatsApp/Instagram):
+1. Creá una base PostgreSQL gratuita en **[neon.tech](https://neon.tech)** (plan Free, sin tarjeta) y copiá la **Connection String** (`postgresql://...`).
+2. En tu servicio de **Render → Environment → Environment Variables**, agregá estas dos variables:
+   - `DATABASE_URL` = *(pegá la Connection String de Neon)*
+   - `ADMIN_PASSWORD` = *(tu contraseña secreta para entrar a `/admin`)*
+3. Guardá cambios (**Save, rebuild, and deploy**).
+
+> Alternativa paga en Render: usar plan **Starter** con disco `/data` (Blueprint `render.yaml`).
 
 ## Opción 2: Railway
 1. Subí `baron_web` a GitHub (o usá `railway up` desde la carpeta).

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BARON — Indumentaria &amp; Gorras</title>
-  <link rel="stylesheet" href="/static/styles.css?v=3" />
+  <link rel="stylesheet" href="/static/styles.css?v=5" />
 </head>
 <body>
   <header class="topbar">
@@ -118,34 +118,9 @@
             <span class="section-kicker">CAMPAÑAS BARON</span>
             <h2>REELS &amp; LOOKBOOK</h2>
           </div>
+          <button class="btn btn-acid btn-sm hidden" id="btnStoreUploadVideo" type="button">+ Subir video MP4</button>
         </div>
-        <div class="videos-grid">
-          <article class="video-card">
-            <div class="video-frame">
-              <video controls playsinline preload="metadata" poster="/media/seed/01_la_negro_blanco.jpg">
-                <source src="/videos/promo_baron_gorras.mp4" type="video/mp4" />
-              </video>
-            </div>
-            <div class="video-meta">
-              <span class="tag tag-acid">GORRAS</span>
-              <h3>Colección Gorras BARON</h3>
-              <p>12 diseños reales · Tu estilo, a otra altura.</p>
-            </div>
-          </article>
-
-          <article class="video-card">
-            <div class="video-frame">
-              <video controls playsinline preload="metadata" poster="/media/seed/promo_varones.png">
-                <source src="/videos/promo_baron.mp4" type="video/mp4" />
-              </video>
-            </div>
-            <div class="video-meta">
-              <span class="tag tag-acid">PROMO</span>
-              <h3>2 Remeras por $30.000</h3>
-              <p>Combo remeras lisas · Blanco y negro.</p>
-            </div>
-          </article>
-        </div>
+        <div class="videos-grid" id="videosGrid"></div>
       </div>
     </section>
   </main>
@@ -159,6 +134,7 @@
             <span class="section-kicker">GESTIÓN DE TIENDA</span>
             <h2>PANEL DE CARGA Y CATÁLOGO</h2>
             <p class="muted-text">Subí nuevos productos en cualquiera de los 9 rubros, editá precios o stock, y configurá los datos de contacto de BARON.</p>
+            <div id="storageNotice" style="margin-top:8px;font-size:0.86rem;"></div>
           </div>
           <div class="admin-banner-actions">
             <button class="btn btn-acid" id="btnAdminNew" type="button">+ Nuevo producto</button>
@@ -168,6 +144,7 @@
 
         <div class="admin-tabs">
           <button class="tab-btn active" data-tab="inventory" type="button">Productos cargados</button>
+          <button class="tab-btn" data-tab="videos" type="button">Videos Promo (MP4)</button>
           <button class="tab-btn" data-tab="settings" type="button">Datos del negocio</button>
         </div>
 
@@ -247,6 +224,46 @@
             </div>
           </form>
         </div>
+
+        <div id="tabVideos" class="hidden">
+          <form id="videoUploadForm" class="settings-card" style="margin-bottom:22px;">
+            <span class="section-kicker">REELS &amp; PROMOS MP4</span>
+            <h3 style="margin:4px 0 12px;">Subir nuevo video promocional (.mp4)</h3>
+            <div class="form-grid">
+              <label class="field">
+                <span>Archivo de video MP4 * (máx. 35 MB)</span>
+                <input type="file" id="promoVideoFile" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" required />
+              </label>
+              <label class="field">
+                <span>Imagen de portada (opcional)</span>
+                <input type="file" id="promoVideoPoster" accept="image/*" />
+              </label>
+              <label class="field">
+                <span>Título de la promo *</span>
+                <input type="text" id="promoVideoTitle" placeholder="Ej: Promo 2x1 Bermudas" required />
+              </label>
+              <label class="field">
+                <span>Etiqueta</span>
+                <select id="promoVideoBadge">
+                  <option value="PROMO">PROMO</option>
+                  <option value="NUEVO">NUEVO</option>
+                  <option value="REMERAS">REMERAS</option>
+                  <option value="GORRAS">GORRAS</option>
+                  <option value="LOOKBOOK">LOOKBOOK</option>
+                </select>
+              </label>
+              <label class="field field-full">
+                <span>Descripción corta (opcional)</span>
+                <input type="text" id="promoVideoDesc" placeholder="Ej: Hasta el domingo · Todos los talles" />
+              </label>
+            </div>
+            <div class="form-actions">
+              <button class="btn btn-acid" type="submit" id="btnUploadPromoVideo">Subir video MP4</button>
+            </div>
+          </form>
+
+          <div class="videos-grid" id="adminVideosGrid"></div>
+        </div>
       </div>
     </section>
   </main>
@@ -309,18 +326,19 @@
         <input type="hidden" id="prodId" />
         <div class="upload-layout">
           <div class="dropzone" id="dropzone">
-            <input type="file" id="prodImage" accept="image/*" hidden />
+            <input type="file" id="prodImage" accept="image/*,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" hidden />
             <img id="imagePreview" class="hidden" alt="Vista previa" />
+            <video id="dropVideoPreview" class="hidden" muted playsinline controls style="width:100%;height:100%;object-fit:cover;"></video>
             <div class="dropzone-placeholder" id="dropzonePlaceholder">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                 <polyline points="17 8 12 3 7 8" />
                 <line x1="12" y1="3" x2="12" y2="15" />
               </svg>
-              <strong>Subí la foto del producto</strong>
-              <span>Arrastrá una imagen o hacé clic para elegir</span>
+              <strong>Subí foto o video MP4</strong>
+              <span>Arrastrá una imagen o MP4, o hacé clic para elegir</span>
             </div>
-            <button type="button" class="btn btn-ghost btn-xs change-photo hidden" id="btnChangePhoto">Cambiar foto</button>
+            <button type="button" class="btn btn-ghost btn-xs change-photo hidden" id="btnChangePhoto">Cambiar archivo</button>
           </div>
 
           <div class="form-grid">
@@ -392,6 +410,11 @@
               <textarea id="prodDescription" rows="2" placeholder="Detalles de tela, calce o condiciones de la promo..."></textarea>
             </label>
 
+            <label class="field field-full">
+              <span>Video MP4 del producto / promo (opcional, si además querés subir foto arriba)</span>
+              <input type="file" id="prodVideo" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" />
+            </label>
+
             <label class="checkbox-field field-full">
               <input type="checkbox" id="prodFeatured" />
               <span>Destacar en la portada de BARON</span>
@@ -432,6 +455,6 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/static/app.js?v=3"></script>
+  <script src="/static/app.js?v=5"></script>
 </body>
 </html>

@@ -1,6 +1,7 @@
 const state = {
   categories: [],
   products: [],
+  videos: [],
   settings: { store_name: 'BARON', tagline: 'TU ESTILO, A OTRA ALTURA.', whatsapp: '', instagram: '', address: '', hours: '' },
   activeCategory: 'all',
   search: '',
@@ -11,6 +12,7 @@ const state = {
   adminSearch: '',
   cart: JSON.parse(localStorage.getItem('baron_cart') || '[]'),
   selectedFile: null,
+  selectedVideoFile: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -47,6 +49,7 @@ async function bootstrap() {
   const data = await res.json();
   state.categories = data.categories || [];
   state.products = data.products || [];
+  state.videos = data.videos || [];
   state.settings = data.settings || state.settings;
   state.auth = data.auth || state.auth;
   populateCategorySelects();
@@ -106,6 +109,7 @@ function renderAuthUI() {
   $('btnToggleAdmin').classList.toggle('hidden', !isAdmin);
   $('btnAdminLogout').classList.toggle('hidden', !isAdmin);
   $('btnHeroUpload').classList.toggle('hidden', !isAdmin);
+  if ($('btnStoreUploadVideo')) $('btnStoreUploadVideo').classList.toggle('hidden', !isAdmin);
   $('btnFooterAdmin').textContent = isAdmin ? 'Panel Tienda' : 'Acceso dueño';
 
   if (!isAdmin && state.adminMode) {
@@ -118,6 +122,15 @@ function renderAuthUI() {
   $('passwordEnvHint').textContent = envManaged
     ? 'La contraseña se administra desde la variable ADMIN_PASSWORD del servidor (Render / Railway).'
     : 'Solo quien tenga esta contraseña puede cargar, editar o eliminar productos.';
+
+  const st = state.auth.storage;
+  if ($('storageNotice') && st) {
+    if (st.persistent) {
+      $('storageNotice').innerHTML = `<span style="color:var(--acid);font-weight:600;">✓ ${esc(st.label)}</span>`;
+    } else {
+      $('storageNotice').innerHTML = `<span style="color:#fbbf24;font-weight:600;">⚠ ${esc(st.label)} Conectá una base PostgreSQL gratuita (variable DATABASE_URL, ej. Neon.tech) para conservar cambios de un día para otro.</span>`;
+    }
+  }
 }
 
 function renderCategoryStrip() {
@@ -147,9 +160,12 @@ function renderHero() {
   const picks = featured.length ? featured : state.products.slice(0, 3);
   $('heroShowcase').innerHTML = picks.map((p) => {
     const pr = formatPrice(p.price) || 'Consultar';
+    const mediaHtml = p.image_url
+      ? `<img src="${esc(p.image_url)}" alt="${esc(p.name)}" />`
+      : `<video src="${esc(p.video_url)}" muted playsinline loop preload="metadata"></video>`;
     return `
       <article class="hero-card" data-detail="${p.id}">
-        <img src="${esc(p.image_url)}" alt="${esc(p.name)}" />
+        ${mediaHtml}
         <div class="hero-card-label">
           <span>${esc(p.name)}</span>
           <span>${esc(pr)}</span>
@@ -228,12 +244,16 @@ function renderCatalog() {
     const priceStr = formatPrice(p.price);
     const oldStr = formatPrice(p.compare_price);
     const out = p.stock_status === 'sin_stock';
+    const mediaEl = p.image_url
+      ? `<img src="${esc(p.image_url)}" alt="${esc(p.name)}" loading="lazy" />`
+      : `<video src="${esc(p.video_url)}" muted playsinline loop preload="metadata"></video>`;
+    const hasVideoTag = p.video_url ? `<span class="tag tag-dark">▶ VIDEO</span>` : '';
     return `
       <article class="product-card">
         <div class="product-media" data-detail="${p.id}">
-          <img src="${esc(p.image_url)}" alt="${esc(p.name)}" loading="lazy" />
+          ${mediaEl}
           <div class="media-badges">
-            <div>${p.badge ? `<span class="tag tag-acid">${esc(p.badge)}</span>` : ''}</div>
+            <div>${p.badge ? `<span class="tag tag-acid">${esc(p.badge)}</span>` : ''} ${hasVideoTag}</div>
             <div>${out ? '<span class="tag tag-out">SIN STOCK</span>' : p.stock_status === 'ultimas_unidades' ? '<span class="tag tag-dark">ÚLTIMAS</span>' : ''}</div>
           </div>
         </div>
@@ -275,7 +295,9 @@ function renderAdminTable() {
       <tr>
         <td>
           <div class="admin-prod-cell">
-            <img class="admin-thumb" src="${esc(p.image_url)}" alt="${esc(p.name)}" />
+            ${p.image_url
+              ? `<img class="admin-thumb" src="${esc(p.image_url)}" alt="${esc(p.name)}" />`
+              : `<video class="admin-thumb" src="${esc(p.video_url)}" muted playsinline preload="metadata" style="object-fit:cover;"></video>`}
             <div>
               <strong>${esc(p.name)}</strong>
               ${p.badge ? `<span class="tag tag-acid" style="margin-left:6px;">${esc(p.badge)}</span>` : ''}
@@ -318,7 +340,9 @@ function renderCart() {
     const pr = formatPrice(p.price) || 'Consultar';
     return `
       <div class="cart-item">
-        <img src="${esc(p.image_url)}" alt="${esc(p.name)}" />
+        ${p.image_url
+          ? `<img src="${esc(p.image_url)}" alt="${esc(p.name)}" />`
+          : `<video src="${esc(p.video_url)}" muted playsinline preload="metadata" style="width:62px;height:74px;object-fit:cover;border-radius:8px;"></video>`}
         <div>
           <strong>${esc(p.name)}</strong>
           <div class="muted-text" style="font-size:0.82rem;">${esc(pr)} ${item.size ? '· Talle ' + esc(item.size) : ''} · Cant: ${item.qty}</div>
@@ -345,6 +369,32 @@ function renderCart() {
   `;
 }
 
+function renderVideos() {
+  const isAdmin = Boolean(state.auth.authenticated);
+  const cards = state.videos.map((v) => `
+    <article class="video-card">
+      <div class="video-frame">
+        <video controls playsinline preload="metadata" ${v.poster_url ? `poster="${esc(v.poster_url)}"` : ''}>
+          <source src="${esc(v.video_url)}" />
+        </video>
+      </div>
+      <div class="video-meta">
+        <span class="tag tag-acid">${esc(v.badge || 'PROMO')}</span>
+        <h3>${esc(v.title)}</h3>
+        <p>${esc(v.description || '')}</p>
+        ${isAdmin ? `<button class="btn btn-danger btn-xs" type="button" data-delete-video="${v.id}" style="margin-top:10px;">Eliminar video</button>` : ''}
+      </div>
+    </article>
+  `).join('');
+
+  if ($('videosGrid')) {
+    $('videosGrid').innerHTML = cards || '<p class="muted-text">Todavía no hay videos cargados.</p>';
+  }
+  if ($('adminVideosGrid')) {
+    $('adminVideosGrid').innerHTML = cards || '<p class="muted-text">Subí tu primer video MP4 arriba.</p>';
+  }
+}
+
 function renderAll() {
   renderSettings();
   renderAuthUI();
@@ -352,6 +402,7 @@ function renderAll() {
   renderHero();
   renderRubrosGrid();
   renderCatalog();
+  renderVideos();
   renderAdminTable();
   renderCart();
 }
@@ -380,6 +431,20 @@ function toggleAdminMode(force) {
 }
 
 function openAuthModal() {
+  if (state.auth.ephemeral_blocked) {
+    $('authModalTitle').textContent = 'Configurá ADMIN_PASSWORD en Render';
+    $('authModalDesc').textContent = 'Estás en Render sin disco persistente ni contraseña de servidor. Para que nadie pueda crear una clave desde la web, agregá la variable ADMIN_PASSWORD en Render → Environment (y DATABASE_URL para guardar datos).';
+    $('authPwLabel').closest('.field').classList.add('hidden');
+    $('authConfirmWrap').classList.add('hidden');
+    $('authPassword').required = false;
+    $('authPasswordConfirm').required = false;
+    $('btnSubmitAuth').classList.add('hidden');
+    $('authModal').classList.remove('hidden');
+    return;
+  }
+  $('authPwLabel').closest('.field').classList.remove('hidden');
+  $('btnSubmitAuth').classList.remove('hidden');
+  $('authPassword').required = true;
   const setup = Boolean(state.auth.needs_setup);
   $('authModalTitle').textContent = setup ? 'Crear contraseña de administrador' : 'Ingresar al panel BARON';
   $('authModalDesc').textContent = setup
@@ -404,7 +469,9 @@ function syncSizeChipsFromInput() {
 
 function openProductModal(product = null, defaultCategory = null) {
   state.selectedFile = null;
+  state.selectedVideoFile = null;
   $('prodImage').value = '';
+  if ($('prodVideo')) $('prodVideo').value = '';
   $('prodId').value = product ? product.id : '';
   $('productModalTitle').textContent = product ? 'Editar producto' : 'Cargar nuevo producto';
   $('prodName').value = product ? product.name : '';
@@ -419,14 +486,22 @@ function openProductModal(product = null, defaultCategory = null) {
   $('prodFeatured').checked = Boolean(product && product.featured);
   syncSizeChipsFromInput();
 
+  $('imagePreview').src = '';
+  $('imagePreview').classList.add('hidden');
+  $('dropVideoPreview').src = '';
+  $('dropVideoPreview').classList.add('hidden');
+
   if (product && product.image_url) {
     $('imagePreview').src = product.image_url;
     $('imagePreview').classList.remove('hidden');
     $('dropzonePlaceholder').classList.add('hidden');
     $('btnChangePhoto').classList.remove('hidden');
+  } else if (product && product.video_url) {
+    $('dropVideoPreview').src = product.video_url;
+    $('dropVideoPreview').classList.remove('hidden');
+    $('dropzonePlaceholder').classList.add('hidden');
+    $('btnChangePhoto').classList.remove('hidden');
   } else {
-    $('imagePreview').src = '';
-    $('imagePreview').classList.add('hidden');
     $('dropzonePlaceholder').classList.remove('hidden');
     $('btnChangePhoto').classList.add('hidden');
   }
@@ -435,13 +510,28 @@ function openProductModal(product = null, defaultCategory = null) {
 }
 
 function handleChosenFile(file) {
-  if (!file || !file.type.startsWith('image/')) {
-    toast('Elegí un archivo de imagen válido.');
+  const isImg = file && file.type.startsWith('image/');
+  const isVid = file && (file.type.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(file.name || ''));
+  if (!isImg && !isVid) {
+    toast('Elegí una imagen o un video MP4 válido.');
+    return;
+  }
+  if (isVid) {
+    state.selectedFile = null;
+    state.selectedVideoFile = file;
+    $('imagePreview').src = '';
+    $('imagePreview').classList.add('hidden');
+    $('dropVideoPreview').src = URL.createObjectURL(file);
+    $('dropVideoPreview').classList.remove('hidden');
+    $('dropzonePlaceholder').classList.add('hidden');
+    $('btnChangePhoto').classList.remove('hidden');
     return;
   }
   state.selectedFile = file;
   const reader = new FileReader();
   reader.onload = (ev) => {
+    $('dropVideoPreview').src = '';
+    $('dropVideoPreview').classList.add('hidden');
     $('imagePreview').src = ev.target.result;
     $('imagePreview').classList.remove('hidden');
     $('dropzonePlaceholder').classList.add('hidden');
@@ -456,8 +546,11 @@ function openDetailModal(pid) {
   const pr = formatPrice(p.price);
   const old = formatPrice(p.compare_price);
   const sizeList = (p.sizes || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const detailMedia = p.video_url
+    ? `<video controls playsinline preload="metadata" ${p.image_url ? `poster="${esc(p.image_url)}"` : ''}><source src="${esc(p.video_url)}" /></video>`
+    : `<img src="${esc(p.image_url)}" alt="${esc(p.name)}" />`;
   $('detailBody').innerHTML = `
-    <div class="detail-img"><img src="${esc(p.image_url)}" alt="${esc(p.name)}" /></div>
+    <div class="detail-img">${detailMedia}</div>
     <div class="detail-info">
       <div style="display:flex;gap:8px;align-items:center;">
         <span class="section-kicker" style="margin:0;">${esc(catName(p.category))}</span>
@@ -609,6 +702,19 @@ document.addEventListener('click', async (e) => {
       localStorage.setItem('baron_cart', JSON.stringify(state.cart));
       renderAll();
       toast('Producto eliminado');
+    }
+    return;
+  }
+  const delVid = e.target.closest('[data-delete-video]');
+  if (delVid) {
+    const id = Number(delVid.dataset.deleteVideo);
+    const v = state.videos.find((x) => x.id === id);
+    if (!v || !confirm(`¿Eliminar el video "${v.title}"?`)) return;
+    const res = await fetch(`/api/videos/${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      state.videos = state.videos.filter((x) => x.id !== id);
+      renderVideos();
+      toast('Video eliminado');
     }
     return;
   }
@@ -764,11 +870,15 @@ document.querySelectorAll('#sizeChips .chip').forEach((chip) => {
 $('prodSizes').addEventListener('input', syncSizeChipsFromInput);
 
 // Save product
+$('prodVideo').addEventListener('change', (e) => {
+  if (e.target.files[0]) state.selectedVideoFile = e.target.files[0];
+});
+
 $('productForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const id = $('prodId').value;
-  if (!id && !state.selectedFile) {
-    toast('Subí una foto para el nuevo producto.');
+  if (!id && !state.selectedFile && !state.selectedVideoFile) {
+    toast('Subí una foto o un video MP4 para el nuevo producto.');
     return;
   }
 
@@ -784,6 +894,7 @@ $('productForm').addEventListener('submit', async (e) => {
   fd.append('description', $('prodDescription').value.trim());
   fd.append('featured', $('prodFeatured').checked ? '1' : '0');
   if (state.selectedFile) fd.append('image', state.selectedFile);
+  if (state.selectedVideoFile) fd.append('video', state.selectedVideoFile);
 
   const btn = $('btnSaveProduct');
   btn.disabled = true;
@@ -814,14 +925,58 @@ $('productForm').addEventListener('submit', async (e) => {
 });
 
 // Admin tabs & filters
+function activateAdminTab(tab) {
+  document.querySelectorAll('.admin-tabs .tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  $('tabInventory').classList.toggle('hidden', tab !== 'inventory');
+  $('tabVideos').classList.toggle('hidden', tab !== 'videos');
+  $('tabSettings').classList.toggle('hidden', tab !== 'settings');
+}
+
 document.querySelectorAll('.admin-tabs .tab-btn').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.admin-tabs .tab-btn').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
-    const tab = btn.dataset.tab;
-    $('tabInventory').classList.toggle('hidden', tab !== 'inventory');
-    $('tabSettings').classList.toggle('hidden', tab !== 'settings');
+  btn.addEventListener('click', () => activateAdminTab(btn.dataset.tab));
+});
+
+if ($('btnStoreUploadVideo')) {
+  $('btnStoreUploadVideo').addEventListener('click', () => {
+    toggleAdminMode(true);
+    activateAdminTab('videos');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   });
+}
+
+$('videoUploadForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const vFile = $('promoVideoFile').files[0];
+  if (!vFile) {
+    toast('Elegí un archivo MP4 para subir.');
+    return;
+  }
+  const fd = new FormData();
+  fd.append('video', vFile);
+  const poster = $('promoVideoPoster').files[0];
+  if (poster) fd.append('poster', poster);
+  fd.append('title', $('promoVideoTitle').value.trim());
+  fd.append('badge', $('promoVideoBadge').value);
+  fd.append('description', $('promoVideoDesc').value.trim());
+
+  const btn = $('btnUploadPromoVideo');
+  btn.disabled = true;
+  btn.textContent = 'Subiendo video...';
+  try {
+    const res = await fetch('/api/videos', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) {
+      toast(data.error || 'No se pudo subir el video.');
+      return;
+    }
+    state.videos.unshift(data.video);
+    $('videoUploadForm').reset();
+    renderVideos();
+    toast('Video promocional publicado');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Subir video MP4';
+  }
 });
 $('adminCatFilter').addEventListener('change', (e) => {
   state.adminCategory = e.target.value;

@@ -6,6 +6,11 @@ from PIL import Image, ImageOps
 
 BASE = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get('DATA_DIR', str(BASE))).resolve()
+DATABASE_URL = os.environ.get('DATABASE_URL', '').strip()
+if DATABASE_URL.startswith('postgres://'):
+    DATABASE_URL = 'postgresql://' + DATABASE_URL[len('postgres://'):]
+USE_PG = bool(DATABASE_URL)
+
 STATIC = BASE / 'static'
 MEDIA = BASE / 'media'
 UPLOADS = DATA_DIR / 'uploads' if DATA_DIR != BASE else MEDIA / 'uploads'
@@ -34,66 +39,217 @@ CATEGORIES = [
 VALID_CATS = {c['slug'] for c in CATEGORIES}
 PUBLIC_SETTINGS_COLS = ('store_name', 'tagline', 'whatsapp', 'instagram', 'address', 'hours')
 
+if USE_PG:
+    import psycopg
+    from psycopg.rows import dict_row
+
+
+class DBConn:
+    def __init__(self):
+        if USE_PG:
+            self.conn = psycopg.connect(DATABASE_URL, row_factory=dict_row)
+        else:
+            self.conn = sqlite3.connect(DB_PATH)
+            self.conn.row_factory = sqlite3.Row
+
+    def _sql(self, query: str) -> str:
+        return query.replace('?', '%s') if USE_PG else query
+
+    def fetchall(self, query: str, params=()):
+        q = self._sql(query)
+        cur = self.conn.cursor()
+        cur.execute(q, params)
+        rows = [dict(r) for r in cur.fetchall()]
+        cur.close()
+        return rows
+
+    def fetchone(self, query: str, params=()):
+        q = self._sql(query)
+        cur = self.conn.cursor()
+        cur.execute(q, params)
+        row = cur.fetchone()
+        cur.close()
+        return dict(row) if row is not None else None
+
+    def execute(self, query: str, params=()):
+        q = self._sql(query)
+        cur = self.conn.cursor()
+        cur.execute(q, params)
+        rc = cur.rowcount
+        cur.close()
+        return rc
+
+    def insert_returning_id(self, query: str, params=()):
+        cur = self.conn.cursor()
+        if USE_PG:
+            q = self._sql(query) + ' RETURNING id'
+            cur.execute(q, params)
+            new_id = cur.fetchone()['id']
+        else:
+            cur.execute(query, params)
+            new_id = cur.lastrowid
+        cur.close()
+        return new_id
+
+    def commit(self):
+        self.conn.commit()
+
+    def close(self):
+        self.conn.close()
+
 
 def db_conn():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return DBConn()
+
+
+def env_store_defaults():
+    return {
+        'store_name': os.environ.get('STORE_NAME', '').strip()[:40] or 'BARON',
+        'tagline': os.environ.get('STORE_TAGLINE', '').strip()[:100] or 'TU ESTILO, A OTRA ALTURA.',
+        'whatsapp': os.environ.get('STORE_WHATSAPP', '').strip()[:40],
+        'instagram': os.environ.get('STORE_INSTAGRAM', '').strip()[:60],
+        'address': os.environ.get('STORE_ADDRESS', '').strip()[:120],
+        'hours': os.environ.get('STORE_HOURS', '').strip()[:80],
+    }
 
 
 def init_db():
-    conn = db_conn()
-    cur = conn.cursor()
-    cur.execute('''
-        CREATE TABLE IF NOT EXISTS products (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            category TEXT NOT NULL,
-            price INTEGER,
-            compare_price INTEGER,
-            badge TEXT DEFAULT '',
-            description TEXT DEFAULT '',
-            sizes TEXT DEFAULT '',
-            colors TEXT DEFAULT '',
-            stock_status TEXT DEFAULT 'disponible',
-            featured INTEGER DEFAULT 0,
-            image_url TEXT NOT NULL,
-            created_at TEXT NOT NULL
-        )
-    ''')
-    cur.execute('''
-        CREATE TABLE IF NOT EXISTS store_settings (
-            id INTEGER PRIMARY KEY CHECK (id = 1),
-            store_name TEXT NOT NULL DEFAULT 'BARON',
-            tagline TEXT NOT NULL DEFAULT 'TU ESTILO, A OTRA ALTURA.',
-            whatsapp TEXT DEFAULT '',
-            instagram TEXT DEFAULT '',
-            address TEXT DEFAULT '',
-            hours TEXT DEFAULT '',
-            admin_password_hash TEXT DEFAULT '',
-            session_secret TEXT DEFAULT ''
-        )
-    ''')
-    # Migrate existing baron.db if columns are missing
-    cols = {r[1] for r in cur.execute('PRAGMA table_info(store_settings)').fetchall()}
-    if 'admin_password_hash' not in cols:
-        cur.execute("ALTER TABLE store_settings ADD COLUMN admin_password_hash TEXT DEFAULT ''")
-    if 'session_secret' not in cols:
-        cur.execute("ALTER TABLE store_settings ADD COLUMN session_secret TEXT DEFAULT ''")
+    db = db_conn()
+    if USE_PG:
+        db.execute('''
+            CREATE TABLE IF NOT EXISTS products (
+                id SERIAL PRIMARY KEY,
+                name TEXT NOT NULL,
+                category TEXT NOT NULL,
+                price INTEGER,
+                compare_price INTEGER,
+                badge TEXT DEFAULT '',
+                description TEXT DEFAULT '',
+                sizes TEXT DEFAULT '',
+                colors TEXT DEFAULT '',
+                stock_status TEXT DEFAULT 'disponible',
+                featured INTEGER DEFAULT 0,
+                image_url TEXT NOT NULL,
+                video_url TEXT DEFAULT '',
+                created_at TEXT NOT NULL
+            )
+        ''')
+        db.execute("ALTER TABLE products ADD COLUMN IF NOT EXISTS video_url TEXT DEFAULT ''")
+        db.execute('''
+            CREATE TABLE IF NOT EXISTS promo_videos (
+                id SERIAL PRIMARY KEY,
+                title TEXT NOT NULL,
+                badge TEXT DEFAULT 'PROMO',
+                description TEXT DEFAULT '',
+                video_url TEXT NOT NULL,
+                poster_url TEXT DEFAULT '',
+                created_at TEXT NOT NULL
+            )
+        ''')
+        db.execute('''
+            CREATE TABLE IF NOT EXISTS store_settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                store_name TEXT NOT NULL DEFAULT 'BARON',
+                tagline TEXT NOT NULL DEFAULT 'TU ESTILO, A OTRA ALTURA.',
+                whatsapp TEXT DEFAULT '',
+                instagram TEXT DEFAULT '',
+                address TEXT DEFAULT '',
+                hours TEXT DEFAULT '',
+                admin_password_hash TEXT DEFAULT '',
+                session_secret TEXT DEFAULT ''
+            )
+        ''')
+        db.execute('''
+            CREATE TABLE IF NOT EXISTS media_blobs (
+                key TEXT PRIMARY KEY,
+                content_type TEXT NOT NULL,
+                data BYTEA NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        ''')
+    else:
+        db.execute('''
+            CREATE TABLE IF NOT EXISTS products (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                category TEXT NOT NULL,
+                price INTEGER,
+                compare_price INTEGER,
+                badge TEXT DEFAULT '',
+                description TEXT DEFAULT '',
+                sizes TEXT DEFAULT '',
+                colors TEXT DEFAULT '',
+                stock_status TEXT DEFAULT 'disponible',
+                featured INTEGER DEFAULT 0,
+                image_url TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        ''')
+        db.execute('''
+            CREATE TABLE IF NOT EXISTS store_settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                store_name TEXT NOT NULL DEFAULT 'BARON',
+                tagline TEXT NOT NULL DEFAULT 'TU ESTILO, A OTRA ALTURA.',
+                whatsapp TEXT DEFAULT '',
+                instagram TEXT DEFAULT '',
+                address TEXT DEFAULT '',
+                hours TEXT DEFAULT '',
+                admin_password_hash TEXT DEFAULT '',
+                session_secret TEXT DEFAULT ''
+            )
+        ''')
+        db.execute('''
+            CREATE TABLE IF NOT EXISTS media_blobs (
+                key TEXT PRIMARY KEY,
+                content_type TEXT NOT NULL,
+                data BLOB NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        ''')
+        cols = {r['name'] for r in db.fetchall('PRAGMA table_info(store_settings)')}
+        if 'admin_password_hash' not in cols:
+            db.execute("ALTER TABLE store_settings ADD COLUMN admin_password_hash TEXT DEFAULT ''")
+        if 'session_secret' not in cols:
+            db.execute("ALTER TABLE store_settings ADD COLUMN session_secret TEXT DEFAULT ''")
+        pcols = {r['name'] for r in db.fetchall('PRAGMA table_info(products)')}
+        if 'video_url' not in pcols:
+            db.execute("ALTER TABLE products ADD COLUMN video_url TEXT DEFAULT ''")
+        db.execute('''
+            CREATE TABLE IF NOT EXISTS promo_videos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                badge TEXT DEFAULT 'PROMO',
+                description TEXT DEFAULT '',
+                video_url TEXT NOT NULL,
+                poster_url TEXT DEFAULT '',
+                created_at TEXT NOT NULL
+            )
+        ''')
 
-    cur.execute('SELECT COUNT(*) FROM store_settings')
-    if cur.fetchone()[0] == 0:
-        cur.execute(
-            'INSERT INTO store_settings (id, store_name, tagline, whatsapp, instagram, address, hours, admin_password_hash, session_secret) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)',
-            ('BARON', 'TU ESTILO, A OTRA ALTURA.', '', '', '', '', '', secrets.token_hex(32))
+    defaults = env_store_defaults()
+    settings_row = db.fetchone('SELECT * FROM store_settings WHERE id = 1')
+    if not settings_row:
+        db.execute(
+            '''INSERT INTO store_settings
+               (id, store_name, tagline, whatsapp, instagram, address, hours, admin_password_hash, session_secret)
+               VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)''',
+            (
+                defaults['store_name'], defaults['tagline'],
+                defaults['whatsapp'], defaults['instagram'],
+                defaults['address'], defaults['hours'],
+                '', secrets.token_hex(32)
+            )
         )
     else:
-        sec_row = cur.execute('SELECT session_secret FROM store_settings WHERE id = 1').fetchone()
-        if not sec_row or not sec_row[0]:
-            cur.execute('UPDATE store_settings SET session_secret = ? WHERE id = 1', (secrets.token_hex(32),))
+        if not settings_row.get('session_secret'):
+            db.execute('UPDATE store_settings SET session_secret = ? WHERE id = 1', (secrets.token_hex(32),))
+        # Fill empty store contact fields from env vars if provided (never overwrites non-empty saved values)
+        for col in ('whatsapp', 'instagram', 'address', 'hours'):
+            if not (settings_row.get(col) or '').strip() and defaults[col]:
+                db.execute(f'UPDATE store_settings SET {col} = ? WHERE id = 1', (defaults[col],))
 
-    cur.execute('SELECT COUNT(*) FROM products')
-    if cur.fetchone()[0] == 0:
+    cnt_row = db.fetchone('SELECT COUNT(*) AS cnt FROM products')
+    if (cnt_row['cnt'] if cnt_row else 0) == 0:
         now = datetime.now(timezone.utc).isoformat()
         seed_items = [
             ('Promo 2 Remeras', 'promos', 30000, None, 'PROMO',
@@ -136,23 +292,47 @@ def init_db():
              'Gorra negra tono sobre tono con escudo CABJ y tres tiras en visera.',
              'Único', 'Negro', 'disponible', 1, '/media/seed/12_boca_negro.jpg'),
         ]
-        cur.executemany(
-            '''INSERT INTO products
-               (name, category, price, compare_price, badge, description, sizes, colors, stock_status, featured, image_url, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-            [(*item, now) for item in seed_items]
-        )
-    conn.commit()
-    conn.close()
-
-
-def row_to_dict(row):
-    return dict(row)
+        for item in seed_items:
+            db.execute(
+                '''INSERT INTO products
+                   (name, category, price, compare_price, badge, description, sizes, colors, stock_status, featured, image_url, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                (*item, now)
+            )
+    cnt_v = db.fetchone('SELECT COUNT(*) AS cnt FROM promo_videos')
+    if (cnt_v['cnt'] if cnt_v else 0) == 0:
+        now_v = datetime.now(timezone.utc).isoformat()
+        seed_videos = [
+            ('Colección Gorras BARON', 'GORRAS', '12 diseños reales · Tu estilo, a otra altura.',
+             '/videos/promo_baron_gorras.mp4', '/media/seed/01_la_negro_blanco.jpg'),
+            ('2 Remeras por $30.000', 'PROMO', 'Combo remeras lisas · Blanco y negro.',
+             '/videos/promo_baron.mp4', '/media/seed/promo_varones.png'),
+        ]
+        for v in seed_videos:
+            db.execute(
+                'INSERT INTO promo_videos (title, badge, description, video_url, poster_url, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+                (*v, now_v)
+            )
+    db.commit()
+    db.close()
 
 
 def public_settings(row):
-    d = dict(row)
+    d = dict(row or {})
     return {k: d.get(k, '') for k in PUBLIC_SETTINGS_COLS}
+
+
+def storage_info():
+    if USE_PG:
+        return {'mode': 'postgres', 'persistent': True, 'label': 'Base PostgreSQL conectada (guardado permanente)'}
+    on_render = os.environ.get('RENDER', '').lower() == 'true'
+    if on_render and DATA_DIR == BASE:
+        return {
+            'mode': 'render_ephemeral',
+            'persistent': False,
+            'label': 'Render sin disco ni base externa: los cambios locales se reinician cuando Render duerme el servidor.',
+        }
+    return {'mode': 'local_disk', 'persistent': True, 'label': 'Disco local activo'}
 
 
 # --- Auth helpers ---
@@ -173,14 +353,15 @@ def verify_password(password: str, stored: str) -> bool:
 
 def get_auth_context():
     env_pw = os.environ.get('ADMIN_PASSWORD', '').strip()
-    conn = db_conn()
-    row = conn.execute('SELECT admin_password_hash, session_secret FROM store_settings WHERE id = 1').fetchone()
-    conn.close()
-    stored_hash = (row['admin_password_hash'] or '') if row else ''
-    db_secret = (row['session_secret'] or '') if row else ''
+    db = db_conn()
+    row = db.fetchone('SELECT admin_password_hash, session_secret FROM store_settings WHERE id = 1')
+    db.close()
+    stored_hash = (row.get('admin_password_hash') or '') if row else ''
+    db_secret = (row.get('session_secret') or '') if row else ''
     secret = os.environ.get('SESSION_SECRET', '').strip() or db_secret or 'baron-fallback-secret'
     env_managed = bool(env_pw)
-    needs_setup = (not env_managed) and (not stored_hash)
+    ephemeral_blocked = (storage_info()['mode'] == 'render_ephemeral') and (not env_managed)
+    needs_setup = (not env_managed) and (not stored_hash) and (not ephemeral_blocked)
     fp_source = env_pw if env_managed else stored_hash
     fp = hashlib.sha256(fp_source.encode('utf-8')).hexdigest()[:12] if fp_source else 'none'
     return {
@@ -189,6 +370,7 @@ def get_auth_context():
         'secret': secret,
         'env_managed': env_managed,
         'needs_setup': needs_setup,
+        'ephemeral_blocked': ephemeral_blocked,
         'fp': fp,
     }
 
@@ -205,7 +387,7 @@ def is_admin(request) -> bool:
     if not token or '.' not in token:
         return False
     ctx = get_auth_context()
-    if ctx['needs_setup']:
+    if ctx['needs_setup'] or ctx['ephemeral_blocked']:
         return False
     try:
         exp_str, sig = token.split('.', 1)
@@ -225,26 +407,74 @@ def auth_status_dict(request):
         'authenticated': is_admin(request),
         'needs_setup': ctx['needs_setup'],
         'env_managed': ctx['env_managed'],
+        'ephemeral_blocked': ctx['ephemeral_blocked'],
+        'storage': storage_info(),
     }
 
 
 def save_uploaded_image(raw_bytes, filename=''):
     im = Image.open(io.BytesIO(raw_bytes))
     im = ImageOps.exif_transpose(im)
+    buf = io.BytesIO()
     if im.mode in ('RGBA', 'LA', 'P'):
         rgba = im.convert('RGBA')
         alpha_min = rgba.getchannel('A').getextrema()[0]
         if alpha_min < 250:
             rgba.thumbnail((1400, 1400), Image.Resampling.LANCZOS)
             name = f'{uuid.uuid4().hex[:12]}.png'
-            rgba.save(UPLOADS / name, optimize=True)
-            return f'/media/uploads/{name}'
-        im = rgba.convert('RGB')
+            ctype = 'image/png'
+            rgba.save(buf, format='PNG', optimize=True)
+        else:
+            im = rgba.convert('RGB')
+            im.thumbnail((1400, 1400), Image.Resampling.LANCZOS)
+            name = f'{uuid.uuid4().hex[:12]}.jpg'
+            ctype = 'image/jpeg'
+            im.save(buf, format='JPEG', quality=92, optimize=True)
     else:
         im = im.convert('RGB')
-    im.thumbnail((1400, 1400), Image.Resampling.LANCZOS)
-    name = f'{uuid.uuid4().hex[:12]}.jpg'
-    im.save(UPLOADS / name, quality=92, optimize=True)
+        im.thumbnail((1400, 1400), Image.Resampling.LANCZOS)
+        name = f'{uuid.uuid4().hex[:12]}.jpg'
+        ctype = 'image/jpeg'
+        im.save(buf, format='JPEG', quality=92, optimize=True)
+
+    out_bytes = buf.getvalue()
+    if USE_PG:
+        now = datetime.now(timezone.utc).isoformat()
+        db = db_conn()
+        db.execute(
+            'INSERT INTO media_blobs (key, content_type, data, created_at) VALUES (?, ?, ?, ?)',
+            (name, ctype, out_bytes, now)
+        )
+        db.commit()
+        db.close()
+        return f'/media/db/{name}'
+    (UPLOADS / name).write_bytes(out_bytes)
+    return f'/media/uploads/{name}'
+
+
+def save_uploaded_video(raw_bytes, filename='', content_type=''):
+    if len(raw_bytes) > 35 * 1024 * 1024:
+        raise ValueError('El video supera el máximo permitido (35 MB).')
+    ext = Path(filename or '').suffix.lower()
+    ct = (content_type or '').lower()
+    if ext == '.webm' or 'webm' in ct:
+        out_ext, ctype = '.webm', 'video/webm'
+    elif ext == '.mov' or 'quicktime' in ct:
+        out_ext, ctype = '.mov', 'video/quicktime'
+    else:
+        out_ext, ctype = '.mp4', 'video/mp4'
+    name = f'vid_{uuid.uuid4().hex[:12]}{out_ext}'
+    if USE_PG:
+        now = datetime.now(timezone.utc).isoformat()
+        db = db_conn()
+        db.execute(
+            'INSERT INTO media_blobs (key, content_type, data, created_at) VALUES (?, ?, ?, ?)',
+            (name, ctype, raw_bytes, now)
+        )
+        db.commit()
+        db.close()
+        return f'/media/db/{name}'
+    (UPLOADS / name).write_bytes(raw_bytes)
     return f'/media/uploads/{name}'
 
 
@@ -274,15 +504,29 @@ async def api_auth_login(request):
     password = str(data.get('password', '')).strip()
     ctx = get_auth_context()
 
+    if ctx['ephemeral_blocked']:
+        return web.json_response({
+            'error': 'En Render Free primero definí ADMIN_PASSWORD (y DATABASE_URL para guardar datos) en Environment Variables.'
+        }, status=403)
+
     if ctx['needs_setup']:
         if len(password) < 4:
             return web.json_response({'error': 'Elegí una contraseña de al menos 4 caracteres.'}, status=400)
         new_hash = hash_password(password)
-        conn = db_conn()
-        conn.execute('UPDATE store_settings SET admin_password_hash = ? WHERE id = 1', (new_hash,))
-        conn.commit()
-        conn.close()
-        ctx = get_auth_context()
+        db = db_conn()
+        updated = db.execute(
+            "UPDATE store_settings SET admin_password_hash = ? WHERE id = 1 AND (admin_password_hash IS NULL OR admin_password_hash = '')",
+            (new_hash,)
+        )
+        db.commit()
+        db.close()
+        if updated == 0:
+            # Another request already set the password simultaneously — verify against it
+            ctx = get_auth_context()
+            if not verify_password(password, ctx['stored_hash']):
+                return web.json_response({'error': 'La contraseña ya fue configurada. Ingresá la contraseña correcta.'}, status=401)
+        else:
+            ctx = get_auth_context()
     else:
         if ctx['env_managed']:
             ok = hmac.compare_digest(password, ctx['env_pw'])
@@ -320,10 +564,10 @@ async def api_auth_change_password(request):
     if len(new_pw) < 4:
         return web.json_response({'error': 'La nueva contraseña debe tener al menos 4 caracteres.'}, status=400)
     new_hash = hash_password(new_pw)
-    conn = db_conn()
-    conn.execute('UPDATE store_settings SET admin_password_hash = ? WHERE id = 1', (new_hash,))
-    conn.commit()
-    conn.close()
+    db = db_conn()
+    db.execute('UPDATE store_settings SET admin_password_hash = ? WHERE id = 1', (new_hash,))
+    db.commit()
+    db.close()
     new_ctx = get_auth_context()
     token = make_session_token(new_ctx)
     resp = web.json_response({'ok': True})
@@ -333,13 +577,15 @@ async def api_auth_change_password(request):
 
 # --- Store endpoints ---
 async def api_bootstrap(request):
-    conn = db_conn()
-    products = [row_to_dict(r) for r in conn.execute('SELECT * FROM products ORDER BY featured DESC, id DESC').fetchall()]
-    settings = public_settings(conn.execute('SELECT * FROM store_settings WHERE id = 1').fetchone())
-    conn.close()
+    db = db_conn()
+    products = db.fetchall('SELECT * FROM products ORDER BY featured DESC, id DESC')
+    videos = db.fetchall('SELECT * FROM promo_videos ORDER BY id DESC')
+    settings = public_settings(db.fetchone('SELECT * FROM store_settings WHERE id = 1'))
+    db.close()
     return web.json_response({
         'categories': CATEGORIES,
         'products': products,
+        'videos': videos,
         'settings': settings,
         'auth': auth_status_dict(request),
     })
@@ -348,10 +594,9 @@ async def api_bootstrap(request):
 async def api_list_products(request):
     cat = request.query.get('category', '').strip()
     q = request.query.get('q', '').strip().lower()
-    conn = db_conn()
-    rows = conn.execute('SELECT * FROM products ORDER BY featured DESC, id DESC').fetchall()
-    conn.close()
-    items = [row_to_dict(r) for r in rows]
+    db = db_conn()
+    items = db.fetchall('SELECT * FROM products ORDER BY featured DESC, id DESC')
+    db.close()
     if cat and cat != 'all':
         items = [x for x in items if x['category'] == cat]
     if q:
@@ -364,26 +609,39 @@ async def parse_product_payload(request):
     fields = {}
     image_bytes = None
     image_name = ''
+    video_bytes = None
+    video_name = ''
+    video_ctype = ''
     if 'multipart/form-data' in ctype:
         reader = await request.multipart()
         async for part in reader:
             if part.name == 'image':
                 data = await part.read(decode=False)
                 if data:
-                    image_bytes = data
-                    image_name = part.filename or ''
+                    fname = part.filename or ''
+                    pct = (part.headers.get('Content-Type') or '').lower()
+                    if 'video/' in pct or Path(fname).suffix.lower() in ('.mp4', '.webm', '.mov'):
+                        video_bytes, video_name, video_ctype = data, fname, pct
+                    else:
+                        image_bytes, image_name = data, fname
+            elif part.name == 'video':
+                data = await part.read(decode=False)
+                if data:
+                    video_bytes = data
+                    video_name = part.filename or ''
+                    video_ctype = (part.headers.get('Content-Type') or '').lower()
             else:
                 fields[part.name] = (await part.text()).strip()
     else:
         fields = await request.json()
-    return fields, image_bytes, image_name
+    return fields, image_bytes, image_name, video_bytes, video_name, video_ctype
 
 
 async def api_create_product(request):
     if not is_admin(request):
         return web.json_response({'error': 'Acceso solo para administrador.'}, status=401)
     try:
-        fields, image_bytes, image_name = await parse_product_payload(request)
+        fields, image_bytes, image_name, video_bytes, video_name, video_ctype = await parse_product_payload(request)
     except Exception as e:
         return web.json_response({'error': f'Datos inválidos: {e}'}, status=400)
 
@@ -395,13 +653,19 @@ async def api_create_product(request):
         return web.json_response({'error': 'Rubro inválido.'}, status=400)
 
     image_url = str(fields.get('image_url', '')).strip()
+    video_url = str(fields.get('video_url', '')).strip()
     if image_bytes:
         try:
             image_url = save_uploaded_image(image_bytes, image_name)
         except Exception:
             return web.json_response({'error': 'No se pudo procesar la imagen subida.'}, status=400)
-    if not image_url:
-        return web.json_response({'error': 'Subí una foto del producto.'}, status=400)
+    if video_bytes:
+        try:
+            video_url = save_uploaded_video(video_bytes, video_name, video_ctype)
+        except Exception as e:
+            return web.json_response({'error': f'No se pudo procesar el video: {e}'}, status=400)
+    if not image_url and not video_url:
+        return web.json_response({'error': 'Subí una foto o un video MP4 del producto.'}, status=400)
 
     price = parse_opt_int(fields.get('price'))
     compare_price = parse_opt_int(fields.get('compare_price'))
@@ -415,18 +679,16 @@ async def api_create_product(request):
     featured = 1 if str(fields.get('featured', '0')).lower() in ('1', 'true', 'yes', 'on') else 0
     now = datetime.now(timezone.utc).isoformat()
 
-    conn = db_conn()
-    cur = conn.cursor()
-    cur.execute(
+    db = db_conn()
+    pid = db.insert_returning_id(
         '''INSERT INTO products
-           (name, category, price, compare_price, badge, description, sizes, colors, stock_status, featured, image_url, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-        (name, category, price, compare_price, badge, description, sizes, colors, stock_status, featured, image_url, now)
+           (name, category, price, compare_price, badge, description, sizes, colors, stock_status, featured, image_url, video_url, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+        (name, category, price, compare_price, badge, description, sizes, colors, stock_status, featured, image_url, video_url, now)
     )
-    pid = cur.lastrowid
-    conn.commit()
-    row = row_to_dict(conn.execute('SELECT * FROM products WHERE id = ?', (pid,)).fetchone())
-    conn.close()
+    db.commit()
+    row = db.fetchone('SELECT * FROM products WHERE id = ?', (pid,))
+    db.close()
     return web.json_response({'product': row}, status=201)
 
 
@@ -434,17 +696,16 @@ async def api_update_product(request):
     if not is_admin(request):
         return web.json_response({'error': 'Acceso solo para administrador.'}, status=401)
     pid = int(request.match_info['id'])
-    conn = db_conn()
-    existing = conn.execute('SELECT * FROM products WHERE id = ?', (pid,)).fetchone()
+    db = db_conn()
+    existing = db.fetchone('SELECT * FROM products WHERE id = ?', (pid,))
     if not existing:
-        conn.close()
+        db.close()
         return web.json_response({'error': 'Producto no encontrado.'}, status=404)
-    existing = row_to_dict(existing)
 
     try:
-        fields, image_bytes, image_name = await parse_product_payload(request)
+        fields, image_bytes, image_name, video_bytes, video_name, video_ctype = await parse_product_payload(request)
     except Exception as e:
-        conn.close()
+        db.close()
         return web.json_response({'error': f'Datos inválidos: {e}'}, status=400)
 
     name = str(fields.get('name', existing['name'])).strip() or existing['name']
@@ -457,10 +718,20 @@ async def api_update_product(request):
         try:
             image_url = save_uploaded_image(image_bytes, image_name)
         except Exception:
-            conn.close()
+            db.close()
             return web.json_response({'error': 'No se pudo procesar la nueva imagen.'}, status=400)
     elif fields.get('image_url'):
         image_url = str(fields['image_url']).strip()
+
+    video_url = existing.get('video_url') or ''
+    if video_bytes:
+        try:
+            video_url = save_uploaded_video(video_bytes, video_name, video_ctype)
+        except Exception as e:
+            db.close()
+            return web.json_response({'error': f'No se pudo procesar el video: {e}'}, status=400)
+    elif fields.get('clear_video') == '1':
+        video_url = ''
 
     price = parse_opt_int(fields['price']) if 'price' in fields else existing['price']
     compare_price = parse_opt_int(fields['compare_price']) if 'compare_price' in fields else existing['compare_price']
@@ -475,15 +746,15 @@ async def api_update_product(request):
     if 'featured' in fields:
         featured = 1 if str(fields['featured']).lower() in ('1', 'true', 'yes', 'on') else 0
 
-    conn.execute(
+    db.execute(
         '''UPDATE products
-           SET name=?, category=?, price=?, compare_price=?, badge=?, description=?, sizes=?, colors=?, stock_status=?, featured=?, image_url=?
+           SET name=?, category=?, price=?, compare_price=?, badge=?, description=?, sizes=?, colors=?, stock_status=?, featured=?, image_url=?, video_url=?
            WHERE id=?''',
-        (name, category, price, compare_price, badge, description, sizes, colors, stock_status, featured, image_url, pid)
+        (name, category, price, compare_price, badge, description, sizes, colors, stock_status, featured, image_url, video_url, pid)
     )
-    conn.commit()
-    row = row_to_dict(conn.execute('SELECT * FROM products WHERE id = ?', (pid,)).fetchone())
-    conn.close()
+    db.commit()
+    row = db.fetchone('SELECT * FROM products WHERE id = ?', (pid,))
+    db.close()
     return web.json_response({'product': row})
 
 
@@ -491,21 +762,27 @@ async def api_delete_product(request):
     if not is_admin(request):
         return web.json_response({'error': 'Acceso solo para administrador.'}, status=401)
     pid = int(request.match_info['id'])
-    conn = db_conn()
-    existing = conn.execute('SELECT * FROM products WHERE id = ?', (pid,)).fetchone()
+    db = db_conn()
+    existing = db.fetchone('SELECT * FROM products WHERE id = ?', (pid,))
     if not existing:
-        conn.close()
+        db.close()
         return web.json_response({'error': 'Producto no encontrado.'}, status=404)
-    img_url = existing['image_url']
-    conn.execute('DELETE FROM products WHERE id = ?', (pid,))
-    conn.commit()
-    conn.close()
+    img_url = existing['image_url'] or ''
+    vid_url = existing.get('video_url') or ''
+    db.execute('DELETE FROM products WHERE id = ?', (pid,))
+    for u in (img_url, vid_url):
+        if u.startswith('/media/db/'):
+            key = u.split('/media/db/', 1)[1]
+            db.execute('DELETE FROM media_blobs WHERE key = ?', (key,))
+    db.commit()
+    db.close()
 
-    if img_url.startswith('/media/uploads/'):
-        p = UPLOADS / Path(img_url).name
-        if p.exists():
-            try: p.unlink()
-            except OSError: pass
+    for u in (img_url, vid_url):
+        if u.startswith('/media/uploads/'):
+            p = UPLOADS / Path(u).name
+            if p.exists():
+                try: p.unlink()
+                except OSError: pass
     return web.json_response({'deleted': pid})
 
 
@@ -519,15 +796,142 @@ async def api_update_settings(request):
     instagram = str(data.get('instagram', '')).strip()[:60]
     address = str(data.get('address', '')).strip()[:120]
     hours = str(data.get('hours', '')).strip()[:80]
-    conn = db_conn()
-    conn.execute(
+    db = db_conn()
+    db.execute(
         'UPDATE store_settings SET store_name=?, tagline=?, whatsapp=?, instagram=?, address=?, hours=? WHERE id=1',
         (store_name, tagline, whatsapp, instagram, address, hours)
     )
-    conn.commit()
-    settings = public_settings(conn.execute('SELECT * FROM store_settings WHERE id = 1').fetchone())
-    conn.close()
+    db.commit()
+    settings = public_settings(db.fetchone('SELECT * FROM store_settings WHERE id = 1'))
+    db.close()
     return web.json_response({'settings': settings})
+
+
+async def api_create_video(request):
+    if not is_admin(request):
+        return web.json_response({'error': 'Acceso solo para administrador.'}, status=401)
+    ctype = request.content_type or ''
+    if 'multipart/form-data' not in ctype:
+        return web.json_response({'error': 'Subí el archivo de video en multipart/form-data.'}, status=400)
+
+    fields = {}
+    video_bytes = None
+    video_name = ''
+    video_ctype = ''
+    poster_bytes = None
+    poster_name = ''
+
+    reader = await request.multipart()
+    async for part in reader:
+        if part.name == 'video':
+            data = await part.read(decode=False)
+            if data:
+                video_bytes = data
+                video_name = part.filename or ''
+                video_ctype = (part.headers.get('Content-Type') or '').lower()
+        elif part.name == 'poster':
+            data = await part.read(decode=False)
+            if data:
+                poster_bytes = data
+                poster_name = part.filename or ''
+        else:
+            fields[part.name] = (await part.text()).strip()
+
+    title = str(fields.get('title', '')).strip()[:80]
+    if not title:
+        return web.json_response({'error': 'El título del video es obligatorio.'}, status=400)
+    if not video_bytes:
+        return web.json_response({'error': 'Elegí un archivo MP4 para subir.'}, status=400)
+
+    try:
+        video_url = save_uploaded_video(video_bytes, video_name, video_ctype)
+    except Exception as e:
+        return web.json_response({'error': str(e)}, status=400)
+
+    poster_url = ''
+    if poster_bytes:
+        try:
+            poster_url = save_uploaded_image(poster_bytes, poster_name)
+        except Exception:
+            poster_url = ''
+
+    badge = str(fields.get('badge', 'PROMO')).strip()[:24] or 'PROMO'
+    description = str(fields.get('description', '')).strip()[:200]
+    now = datetime.now(timezone.utc).isoformat()
+
+    db = db_conn()
+    vid_id = db.insert_returning_id(
+        'INSERT INTO promo_videos (title, badge, description, video_url, poster_url, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        (title, badge, description, video_url, poster_url, now)
+    )
+    db.commit()
+    row = db.fetchone('SELECT * FROM promo_videos WHERE id = ?', (vid_id,))
+    db.close()
+    return web.json_response({'video': row}, status=201)
+
+
+async def api_delete_video(request):
+    if not is_admin(request):
+        return web.json_response({'error': 'Acceso solo para administrador.'}, status=401)
+    vid_id = int(request.match_info['id'])
+    db = db_conn()
+    existing = db.fetchone('SELECT * FROM promo_videos WHERE id = ?', (vid_id,))
+    if not existing:
+        db.close()
+        return web.json_response({'error': 'Video no encontrado.'}, status=404)
+    vurl = existing['video_url']
+    purl = existing.get('poster_url') or ''
+    db.execute('DELETE FROM promo_videos WHERE id = ?', (vid_id,))
+    for u in (vurl, purl):
+        if u.startswith('/media/db/'):
+            db.execute('DELETE FROM media_blobs WHERE key = ?', (u.split('/media/db/', 1)[1],))
+    db.commit()
+    db.close()
+    for u in (vurl, purl):
+        if u.startswith('/media/uploads/'):
+            p = UPLOADS / Path(u).name
+            if p.exists():
+                try: p.unlink()
+                except OSError: pass
+    return web.json_response({'deleted': vid_id})
+
+
+async def serve_db_media(request):
+    key = request.match_info['key']
+    db = db_conn()
+    row = db.fetchone('SELECT content_type, data FROM media_blobs WHERE key = ?', (key,))
+    db.close()
+    if not row:
+        raise web.HTTPNotFound()
+    raw = bytes(row['data'])
+    total = len(raw)
+    rng = request.headers.get('Range')
+    if rng and rng.startswith('bytes='):
+        try:
+            spec = rng.split('=', 1)[1].split(',')[0].strip()
+            s_str, e_str = spec.split('-', 1)
+            start = int(s_str) if s_str else 0
+            end = int(e_str) if e_str else total - 1
+            start = max(0, min(start, total - 1))
+            end = max(start, min(end, total - 1))
+            chunk = raw[start:end + 1]
+            return web.Response(
+                status=206,
+                body=chunk,
+                content_type=row['content_type'],
+                headers={
+                    'Content-Range': f'bytes {start}-{end}/{total}',
+                    'Accept-Ranges': 'bytes',
+                    'Cache-Control': 'public, max-age=31536000',
+                },
+            )
+        except Exception:
+            pass
+    return web.Response(
+        body=raw,
+        content_type=row['content_type'],
+        headers={'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=31536000'},
+    )
 
 
 async def index(request):
@@ -535,7 +939,7 @@ async def index(request):
 
 
 async def health(request):
-    return web.json_response({'status': 'ok'})
+    return web.json_response({'status': 'ok', 'storage': storage_info()['mode']})
 
 
 async def serve_video(request):
@@ -558,7 +962,7 @@ async def preview_headers(request, handler):
 
 def create_app():
     init_db()
-    app = web.Application(client_max_size=25 * 1024 * 1024, middlewares=[preview_headers])
+    app = web.Application(client_max_size=40 * 1024 * 1024, middlewares=[preview_headers])
     app.router.add_get('/', index)
     app.router.add_get('/admin', index)
     app.router.add_get('/health', health)
@@ -571,7 +975,10 @@ def create_app():
     app.router.add_post('/api/products', api_create_product)
     app.router.add_put(r'/api/products/{id:\d+}', api_update_product)
     app.router.add_delete(r'/api/products/{id:\d+}', api_delete_product)
+    app.router.add_post('/api/videos', api_create_video)
+    app.router.add_delete(r'/api/videos/{id:\d+}', api_delete_video)
     app.router.add_put('/api/settings', api_update_settings)
+    app.router.add_get(r'/media/db/{key:[a-zA-Z0-9_.\-]+}', serve_db_media)
     app.router.add_get('/videos/{name}', serve_video)
     app.router.add_static('/static/', STATIC, show_index=False)
     app.router.add_static('/media/uploads/', UPLOADS, show_index=False)
