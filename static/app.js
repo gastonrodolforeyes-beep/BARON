@@ -472,6 +472,10 @@ function syncSizeChipsFromInput() {
 }
 
 function openProductModal(product = null, defaultCategory = null) {
+  if (!state.auth.authenticated) {
+    openAuthModal();
+    return;
+  }
   state.selectedFile = null;
   state.selectedVideoFile = null;
   $('prodImage').value = '';
@@ -581,7 +585,6 @@ function openDetailModal(pid) {
         <button class="btn btn-acid" type="button" id="btnDetailAdd" ${p.stock_status === 'sin_stock' ? 'disabled' : ''}>
           ${p.stock_status === 'sin_stock' ? 'Sin stock' : '+ Agregar a mi pedido'}
         </button>
-        ${state.auth.authenticated ? '<button class="btn btn-ghost" type="button" id="btnDetailEdit">Editar producto</button>' : ''}
       </div>
     </div>
   `;
@@ -600,13 +603,6 @@ function openDetailModal(pid) {
     addToCart(p.id, chosenSize);
     $('detailModal').classList.add('hidden');
   });
-  const editBtn = $('btnDetailEdit');
-  if (editBtn) {
-    editBtn.addEventListener('click', () => {
-      $('detailModal').classList.add('hidden');
-      openProductModal(p);
-    });
-  }
 }
 
 function consultProductPrice(pid) {
